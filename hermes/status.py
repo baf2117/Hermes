@@ -1803,7 +1803,7 @@ function toggleComp(cat, add) {
   else if (keep.has(cat)) { comp.input.value = keep.get(cat); keep.delete(cat); }  // Un envío fallido con el campo cerrado (RF-31).
   add.setAttribute("aria-expanded", "true");
   add.closest(".group-head").after(comp.form);
-  pintar();
+  paint();
   comp.input.focus();
 }
 /* ---------- Envíos a Hermes (spec 002) ---------- */
@@ -1822,7 +1822,7 @@ const WAIT_TEXT = "Hermes está pensando…";
 const WAIT_SLOW_TEXT = "Sigue pensando…";
 const WAIT_SLOW_MS = 20000;
 function waitText(s) { return s && s.slow ? WAIT_SLOW_TEXT : WAIT_TEXT; }
-function pintar() {
+function paint() {
   const top = sends.has("say");
   $("say-input").readOnly = top;
   $("say-send").disabled = top;
@@ -1854,10 +1854,10 @@ function originShown(s) {
   if ($("view-tareas").hidden) return false;
   return s.cat === null || Boolean(comp && comp.cat === s.cat && comp.form.isConnected);
 }
-function terminar(s) {
+function finishSend(s) {
   clearTimeout(s.timer);
   sends.delete(sendKey(s.cat));
-  pintar();
+  paint();
   if (sends.size === 0) announce("");
 }
 // Envía la orden por «say» (con «category» desde una tarjeta); el éxito vacía la caja o cierra el campo (RF-17).
@@ -1869,9 +1869,9 @@ async function sendOrder(cat, input) {
   const s = { cat, text: order, slow: false, timer: 0 };
   sends.set(key, s);
   // A los 20 s el texto cambia y, solo si su campo de origen se ve, se anuncia (RF-14, RF-16). Un contador por envío.
-  s.timer = setTimeout(() => { s.slow = true; pintar(); if (originShown(s)) announce(WAIT_SLOW_TEXT); }, WAIT_SLOW_MS);
+  s.timer = setTimeout(() => { s.slow = true; paint(); if (originShown(s)) announce(WAIT_SLOW_TEXT); }, WAIT_SLOW_MS);
   if (cat !== null && comp && comp.cat === cat && comp.form.contains(document.activeElement)) comp.input.focus();  // «Enviar» se desactiva: el foco queda en el campo.
-  pintar();
+  paint();
   announce(WAIT_TEXT);
   try {
     const body = { action: "say", text: order };
@@ -1880,7 +1880,7 @@ async function sendOrder(cat, input) {
     let inside = false;
     // El filtro que cuenta es el de ahora, al llegar la respuesta, y solo en la Lista de Tareas (RF-33).
     const view = { state: stateFilter, chip: filter, list: !$("view-tareas").hidden && taskMode !== "calendario" };
-    terminar(s);
+    finishSend(s);
     if (cat === null) $("say-input").value = "";
     else if (comp && comp.cat === cat) { inside = compHasFocus(); closeComp(false); }
     await loadTasks(true);
@@ -1888,7 +1888,7 @@ async function sendOrder(cat, input) {
     talkShow("", panelText(cat, data.message, hidden ? "No se ve con el filtro actual." : ""));
     if (inside) (addButton(cat) || $("say-input")).focus();
   } catch (e) {
-    terminar(s);
+    finishSend(s);
     if (e && e.session) return;  // 401/403: la página ya va al acceso o recarga; no se guarda ni se muestra nada (RF-18).
     const err = e instanceof TypeError ? "No pude comunicarme con Hermes. Revisa tu conexión." : e.message;
     const gone = cat !== null && (err === GONE_TEXT.replace(/<[^>]+>/, () => cat) || err === GONE_EMPTY_TEXT);  // RF-32.
@@ -1901,7 +1901,7 @@ async function sendOrder(cat, input) {
 }
 // Tras dibujar la lista o cambiar de vista: si el campo ya no está a la vista, se cierra y se descarta (RF-30);
 // si quedó, vuelve el foco y la selección (RF-10).
-function reconciliar() {
+function reconcile() {
   const saved = compFocus;
   compFocus = null;
   if (!comp) return;
@@ -1936,7 +1936,7 @@ function showView() {
   const view = currentView();
   if (view !== "tareas") rememberCompFocus();
   for (const name of VIEWS) $("view-" + name).hidden = name !== view;
-  if (view !== "tareas") reconciliar();
+  if (view !== "tareas") reconcile();
   document.querySelectorAll(".tabs a").forEach(a => a.setAttribute("aria-current", a.dataset.view === view ? "page" : "false"));
   if (view === "tareas") loadTasks();
   if (view === "consumo") loadUsage();
@@ -2306,7 +2306,7 @@ function renderTasks(data) {
   if (taskMode === "calendario") {
     renderTaskCalendar(shown.filter(t => filter === "todas" || t.category === filter), ended, stepsOf, finished, nowTs);
     restoreListFocus();
-    reconciliar();
+    reconcile();
     return;
   }
   const visible = categories.filter(c => counts[c] && (filter === "todas" || filter === c));
@@ -2353,7 +2353,7 @@ function renderTasks(data) {
     groups.append(card);
   }
   restoreListFocus();
-  reconciliar();
+  reconcile();
 }
 document.querySelectorAll("#task-mode button").forEach(button => {
   button.addEventListener("click", () => {
