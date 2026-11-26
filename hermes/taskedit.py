@@ -71,14 +71,40 @@ class TaskEditor:
         }.get(action)  # type: ignore[arg-type]
         if handler is None:
             raise EditError("Acción desconocida.")
-        return {"ok": True, "message": handler(payload)}
+        result = handler(payload)
+        if isinstance(result, tuple):  # «say» también devuelve los números de las tareas nuevas.
+            message, created = result
+            return {"ok": True, "message": message, "created": created}
+        return {"ok": True, "message": result}
 
-    def _say(self, payload: dict[str, Any]) -> str:
-        """Una orden escrita en la página: sigue el mismo camino que un mensaje de Telegram."""
+    def _say(self, payload: dict[str, Any]) -> tuple[str, list[int]]:
+        """Una orden escrita en la página: sigue el mismo camino que un mensaje de Telegram.
+
+        Con «category» (campo de una tarjeta de categoría) las tareas nuevas y sus pasos quedan en esa
+        categoría, diga lo que diga el modelo. Devuelve el mensaje y los números de las tareas nuevas
+        de este envío y de sus pasos; los pasos añadidos a tareas que ya existían no cuentan.
+        """
         text = payload.get("text")
         if not isinstance(text, str) or not text.strip():
             raise EditError("Escribe una tarea o una orden.")
-        return self.assistant.handle_text(" ".join(text.split())[:MAX_ORDER]).text
+        category = None
+        if "category" in payload:
+            raw = payload["category"]
+            category = self.assistant._clean_category(raw)
+            if category is None:
+                shown = " ".join(raw.split()) if isinstance(raw, str) else ""
+                if not shown:
+                    raise EditError("Esa categoría ya no existe; usa la caja de arriba.")
+                raise EditError(f"La categoría {shown} ya no existe; usa la caja de arriba.")
+        with self.store.new_tasks(category) as ids:
+            message = self.assistant.handle_text(" ".join(text.split())[:MAX_ORDER]).text
+        new = set(ids)
+        created = []
+        for task_id in ids:
+            task = self.store.get_task(task_id)
+            if task is not None and (task.parent_id is None or task.parent_id in new):
+                created.append(task_id)
+        return message, created
 
     def _edit(self, payload: dict[str, Any]) -> str:
         task = self._pending(payload)

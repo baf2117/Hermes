@@ -5,6 +5,8 @@ import re
 import sqlite3
 import threading
 import unicodedata
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -268,6 +270,25 @@ class MailNote:
     account: str = "personal"  # De qué cuenta de correo vino.
 
 
+@dataclass
+class _NewTasksScope:
+    category: str | None
+    ids: list[int]
+
+
+# Ámbito de tareas nuevas de la llamada en curso (aislado por hilo).
+_NEW_TASKS: ContextVar[_NewTasksScope | None] = ContextVar("hermes_new_tasks", default=None)
+
+
+def scoped_category(scope_category: str | None, parent_id: int | None, new_ids: list[int], proposed: str) -> str:
+    """Categoría de una fila nueva: la del ámbito si es una tarea nueva o un paso de una tarea nueva."""
+    if scope_category is None:
+        return proposed
+    if parent_id is None or parent_id in new_ids:
+        return scope_category
+    return proposed
+
+
 class Store:
     def __init__(self, path: Path | str):
         if str(path) != ":memory:":
@@ -325,6 +346,16 @@ class Store:
             deleted_at=row["deleted_at"],
         )
 
+    @contextmanager
+    def new_tasks(self, category: str | None = None):
+        """Recoge los números de las tareas creadas dentro del bloque y, si hay categoría, se la impone."""
+        scope = _NewTasksScope(category, [])
+        token = _NEW_TASKS.set(scope)
+        try:
+            yield scope.ids
+        finally:
+            _NEW_TASKS.reset(token)
+
     def add_task(
         self,
         title: str,
@@ -338,6 +369,9 @@ class Store:
         deadline_at: int | None = None,
         kind: str = "task",
     ) -> Task:
+        scope = _NEW_TASKS.get()
+        if scope is not None:
+            category = scoped_category(scope.category, parent_id, scope.ids, category)
         with self._lock, self._conn:
             cursor = self._conn.execute(
                 "INSERT INTO tasks (title, category, urgency, due_at, repeat_minutes, parent_id, deadline_at,"
@@ -347,6 +381,8 @@ class Store:
                     kind, warn_stage(deadline_at, now),
                 ),
             )
+            if scope is not None:
+                scope.ids.append(int(cursor.lastrowid))
             return self.get_task(int(cursor.lastrowid))  # type: ignore[return-value]
 
     def get_task(self, task_id: int) -> Task | None:

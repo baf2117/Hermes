@@ -2,13 +2,15 @@ import http.client
 import json
 import re
 import socket
+import threading
 import unittest
 from datetime import datetime, time, timedelta, timezone
 
 from hermes.assistant import Assistant
 from hermes.config import DEFAULT_CATEGORIES, Config
+from hermes.llm import LLMError
 from hermes.status import VoiceStatus, start_status_server
-from hermes.store import Store
+from hermes.store import Store, scoped_category
 from hermes.taskedit import EditError, TaskEditor
 
 TZ = timezone(timedelta(hours=-6))
@@ -139,6 +141,309 @@ class EditorTests(unittest.TestCase):
         with self.assertRaises(EditError):
             self.apply(action="add_step", id=self.task.id, title=" ")
         self.assertEqual(self.store.subtasks(self.task.id), [])
+
+
+class ScopeTests(unittest.TestCase):
+    """Ámbito de tareas nuevas de store.py (spec 002, RF-6, RF-11, RF-15, RF-33)."""
+
+    def setUp(self):
+        self.store = Store(":memory:")
+
+    def test_scoped_category_without_scope_keeps_proposal(self):
+        self.assertEqual(scoped_category(None, None, [], "trabajo"), "trabajo")
+        self.assertEqual(scoped_category(None, 5, [5], "trabajo"), "trabajo")
+
+    def test_scoped_category_new_task(self):
+        self.assertEqual(scoped_category("casa", None, [], "trabajo"), "casa")
+
+    def test_scoped_category_step_of_new_task(self):
+        self.assertEqual(scoped_category("casa", 7, [3, 7], "trabajo"), "casa")
+
+    def test_scoped_category_step_of_existing_task(self):
+        self.assertEqual(scoped_category("casa", 2, [7], "finanzas"), "finanzas")
+
+    def test_new_tasks_forces_category_and_collects_ids(self):
+        old = self.store.add_task("Vieja", "finanzas", "media", None, "x", NOW)
+        with self.store.new_tasks("casa") as created:
+            parent = self.store.add_task("Nueva", "trabajo", "media", None, "x", NOW)
+            step = self.store.add_task("Paso", "trabajo", "media", None, "x", NOW, parent_id=parent.id)
+            old_step = self.store.add_task("Paso viejo", "finanzas", "media", None, "x", NOW, parent_id=old.id)
+        self.assertEqual(created, [parent.id, step.id, old_step.id])
+        self.assertEqual(self.store.get_task(parent.id).category, "casa")
+        self.assertEqual(self.store.get_task(step.id).category, "casa")
+        self.assertEqual(self.store.get_task(old_step.id).category, "finanzas")
+        self.assertEqual(self.store.get_task(old.id).category, "finanzas")
+
+    def test_new_tasks_without_category_only_collects(self):
+        with self.store.new_tasks() as created:
+            task = self.store.add_task("Nueva", "trabajo", "media", None, "x", NOW)
+        self.assertEqual(created, [task.id])
+        self.assertEqual(self.store.get_task(task.id).category, "trabajo")
+
+    def test_nothing_collected_outside_scope(self):
+        with self.store.new_tasks("casa") as created:
+            pass
+        outside = self.store.add_task("Fuera", "trabajo", "media", None, "x", NOW)
+        self.assertEqual(created, [])
+        self.assertEqual(self.store.get_task(outside.id).category, "trabajo")
+
+    def test_scope_is_reset_after_exit_even_on_error(self):
+        with self.assertRaises(RuntimeError):
+            with self.store.new_tasks("casa"):
+                raise RuntimeError("fallo")
+        task = self.store.add_task("Fuera", "trabajo", "media", None, "x", NOW)
+        self.assertEqual(task.category, "trabajo")
+
+    def test_two_threads_do_not_mix_scopes(self):
+        a_in, b_done = threading.Event(), threading.Event()
+        result: dict[str, object] = {}
+
+        def scoped():
+            with self.store.new_tasks("casa") as created:
+                a_in.set()
+                b_done.wait(5)  # El otro hilo crea su tarea con este ámbito abierto.
+                task = self.store.add_task("Con ámbito", "trabajo", "media", None, "x", NOW)
+            result["a"] = (task, created)
+
+        def free():
+            a_in.wait(5)
+            result["b"] = self.store.add_task("Sin ámbito", "trabajo", "media", None, "x", NOW)
+            b_done.set()
+
+        threads = [threading.Thread(target=scoped), threading.Thread(target=free)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(10)
+        task_a, created = result["a"]
+        self.assertEqual(self.store.get_task(task_a.id).category, "casa")
+        self.assertEqual(created, [task_a.id])
+        self.assertEqual(self.store.get_task(result["b"].id).category, "trabajo")
+
+    def test_schema_does_not_change(self):
+        before = [tuple(r) for r in self.store._conn.execute("SELECT type, name, sql FROM sqlite_master ORDER BY name")]
+        with self.store.new_tasks("casa"):
+            self.store.add_task("Nueva", "trabajo", "media", None, "x", NOW)
+        after = [tuple(r) for r in self.store._conn.execute("SELECT type, name, sql FROM sqlite_master ORDER BY name")]
+        self.assertEqual(before, after)
+
+
+def interpretation(name, **fields):
+    data = dict.fromkeys(("title", "date", "time", "relative_minutes", "category", "urgency", "task_id"))
+    data.update(intent=name, **fields)
+    return data
+
+
+class SimulatedModel:
+    """Modelo simulado: devuelve lo que se le indique y cuenta las llamadas. Sin red."""
+
+    def __init__(self):
+        self.next = None
+        self.fail = False
+        self.calls = 0
+        self.during = None  # Algo que hacer dentro de la interpretación (por ejemplo, tocar la base).
+
+    def interpret(self, *_):
+        self.calls += 1
+        if self.fail:
+            raise LLMError("caído")
+        if self.during:
+            self.during()
+        return self.next
+
+    def reply(self, *_):
+        return "hola"
+
+
+class SayCategoryTests(unittest.TestCase):
+    """«say» con «category» opcional (spec 002, RF-5, RF-6, RF-11, RF-32, RF-33, RF-35, RNF-5)."""
+
+    def setUp(self):
+        config = Config(
+            telegram_token="x", allowed_chat_id=1, ollama_url="", ollama_model="",
+            db_path=":memory:", log_path="", summary_time=time(7, 30),
+            default_task_time=time(9, 0), categories=DEFAULT_CATEGORIES,
+        )
+        self.store = Store(":memory:")
+        self.model = SimulatedModel()
+        self.editor = TaskEditor(Assistant(self.store, self.model, config, now=lambda: MOMENT))
+        self.old = self.store.add_task("Pagar la luz", "finanzas", "media", None, "x", NOW)
+
+    def say(self, text, **extra):
+        return self.editor.apply({"action": "say", "text": text, **extra})
+
+    def categories(self):
+        return {t.id: t.category for t in self.store.pending_tasks()}
+
+    def test_new_task_and_steps_go_to_the_category(self):
+        self.model.next = interpretation("create_task", title="Comprar tóner", category="trabajo",
+                                         subtasks=["Pedir precio", "Pagar"])
+        result = self.say("comprar tóner", category="casa")
+        titles = {t.title: t for t in self.store.pending_tasks()}
+        self.assertEqual([titles[n].category for n in ("Comprar tóner", "Pedir precio", "Pagar")], ["casa"] * 3)
+        self.assertEqual(sorted(result["created"]),
+                         sorted(titles[n].id for n in ("Comprar tóner", "Pedir precio", "Pagar")))
+        self.assertTrue(result["ok"])
+
+    def test_text_naming_another_category_stays_in_the_card_category(self):
+        self.model.next = interpretation("create_task", title="Comprar tóner", category="trabajo")
+        result = self.say("comprar tóner en trabajo", category="casa")
+        self.assertEqual(self.store.get_task(result["created"][0]).category, "casa")
+
+    def test_follow_up_goes_to_the_category(self):
+        result = self.say("estoy esperando que Juan mande el contrato", category="casa")
+        task = self.store.get_task(result["created"][0])
+        self.assertEqual((task.kind, task.category), ("waiting", "casa"))
+        self.assertEqual(self.model.calls, 0)
+
+    def test_model_down_task_goes_to_the_category(self):
+        self.model.fail = True
+        result = self.say("llamar al plomero", category="casa")
+        task = self.store.get_task(result["created"][0])
+        self.assertEqual((task.title, task.category), ("llamar al plomero", "casa"))
+
+    def test_steps_for_an_existing_task_keep_its_category_and_are_not_created(self):
+        self.model.next = interpretation("add_subtasks", task_id=self.old.id, subtasks=["Ir al banco"])
+        result = self.say("agrega ir al banco a pagar la luz", category="casa")
+        self.assertEqual(sorted(self.categories().values()), ["finanzas", "finanzas"])
+        self.assertEqual(result["created"], [])
+        self.assertIn("Agregué", result["message"])
+
+    def test_complete_and_edit_existing_leave_categories_alone(self):
+        for name, fields in (("complete_task", {}), ("edit_task", {"urgency": "alta"})):
+            task = self.store.add_task("Otra " + name, "finanzas", "media", None, "x", NOW)
+            self.model.next = interpretation(name, task_id=task.id, **fields)
+            with_category = self.say("hazlo", category="casa")
+            self.assertEqual(with_category["created"], [])
+            self.assertEqual(self.store.get_task(task.id).category, "finanzas")
+            if name == "edit_task":
+                other = self.store.add_task("Otra más", "finanzas", "media", None, "x", NOW)
+                self.model.next = interpretation(name, task_id=other.id, **fields)
+                self.assertEqual(self.say("hazlo")["message"].split(":")[0],
+                                 with_category["message"].split(":")[0])
+        self.assertEqual(self.categories()[self.old.id], "finanzas")
+
+    def test_fact_and_question_create_nothing(self):
+        self.model.next = interpretation("remember_fact", title="La clave está en el cajón")
+        fact = self.say("recuerda que la clave está en el cajón", category="casa")
+        self.model.next = interpretation("chat")
+        question = self.say("¿cómo estás?", category="casa")
+        self.assertEqual((fact["created"], question["created"]), ([], []))
+        self.assertEqual(question["message"], "hola")
+        self.assertEqual(self.categories(), {self.old.id: "finanzas"})
+
+    def test_create_and_something_else_in_the_same_send(self):
+        def also_add_a_step_to_the_old_task():
+            self.store.add_task("Paso suelto", "finanzas", "media", None, "x", NOW, parent_id=self.old.id)
+
+        self.model.during = also_add_a_step_to_the_old_task
+        self.model.next = interpretation("create_task", title="Nueva", category="trabajo")
+        result = self.say("nueva", category="casa")
+        by_title = {t.title: t for t in self.store.pending_tasks()}
+        self.assertEqual(by_title["Nueva"].category, "casa")
+        self.assertEqual(by_title["Paso suelto"].category, "finanzas")
+        self.assertEqual(result["created"], [by_title["Nueva"].id])
+
+    def test_invalid_category_fails_before_the_model_and_creates_nothing(self):
+        self.model.next = interpretation("create_task", title="Nada")
+        for value, shown in (("reptilesx", "reptilesx"), ("Cocina", "Cocina")):
+            with self.assertRaises(EditError) as raised:
+                self.say("algo", category=value)
+            self.assertEqual(str(raised.exception), f"La categoría {shown} ya no existe; usa la caja de arriba.")
+        for value in ("", "  ", "\t", None):
+            with self.assertRaises(EditError) as raised:
+                self.say("algo", category=value)
+            self.assertEqual(str(raised.exception), "Esa categoría ya no existe; usa la caja de arriba.")
+        self.assertEqual(self.model.calls, 0)
+        self.assertEqual(self.categories(), {self.old.id: "finanzas"})
+
+    def test_top_box_keeps_the_model_category_and_returns_created(self):
+        self.model.next = interpretation("create_task", title="Comprar tóner", category="trabajo")
+        result = self.say("comprar tóner")
+        self.assertEqual([result["created"], self.store.get_task(result["created"][0]).category],
+                         [result["created"], "trabajo"])
+        self.assertEqual(len(result["created"]), 1)
+
+    def test_answer_from_the_top_box_does_not_inherit_the_card_category(self):
+        self.model.next = interpretation("create_task", title="Comprar tóner", category="trabajo")
+        first = self.say("comprar tóner", category="casa")
+        self.assertEqual(self.store.get_task(first["created"][0]).category, "casa")
+        self.model.next = interpretation("create_task", title="Otra", category="salud")
+        second = self.say("otra")
+        self.assertEqual(self.store.get_task(second["created"][0]).category, "salud")
+        # «Mejor ponla en trabajo» edita la tarea creada desde la tarjeta.
+        self.model.next = interpretation("edit_task", task_id=first["created"][0], category="trabajo")
+        edited = self.say("mejor ponla en trabajo")
+        self.assertEqual(edited["created"], [])
+        self.assertEqual(self.store.get_task(first["created"][0]).category, "trabajo")
+
+    def test_scope_does_not_leak_after_a_failed_send(self):
+        self.model.fail = False
+        self.model.next = interpretation("bogus")  # Intención desconocida: no rompe el ámbito.
+        try:
+            self.say("x", category="casa")
+        except Exception:
+            pass
+        task = self.store.add_task("Suelta", "trabajo", "media", None, "x", NOW)
+        self.assertEqual(task.category, "trabajo")
+
+
+class SayOverHttpTests(unittest.TestCase):
+    """Por HTTP, con Origin y token (RNF-2)."""
+
+    def setUp(self):
+        config = Config(
+            telegram_token="x", allowed_chat_id=1, ollama_url="", ollama_model="",
+            db_path=":memory:", log_path="", summary_time=time(7, 30),
+            default_task_time=time(9, 0), categories=DEFAULT_CATEGORIES,
+        )
+        self.store = Store(":memory:")
+        self.model = SimulatedModel()
+        self.model.next = interpretation("create_task", title="Comprar tóner", category="trabajo")
+        editor = TaskEditor(Assistant(self.store, self.model, config, now=lambda: MOMENT))
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        self.status = VoiceStatus()
+        self.status.set_action("tasks", editor.apply)
+        self.server = start_status_server(self.status, self.port)
+        page = self.request("GET", "/")[1].decode("utf-8")
+        self.token = re.search(r'name="hermes-token" content="([^"]+)"', page).group(1)
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def request(self, method, path, body=None, **headers):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        connection.request(method, path, body=body, headers={"Host": f"127.0.0.1:{self.port}", **headers})
+        response = connection.getresponse()
+        data = response.read()
+        connection.close()
+        return response, data
+
+    def post(self, payload, **overrides):
+        headers = {"Origin": f"http://127.0.0.1:{self.port}", "X-Hermes-Token": self.token,
+                   "Content-Type": "application/json", **overrides}
+        return self.request("POST", "/tasks", json.dumps(payload), **headers)
+
+    def test_say_with_category_over_http(self):
+        response, body = self.post({"action": "say", "text": "comprar tóner", "category": "casa"})
+        self.assertEqual(response.status, 200)
+        created = json.loads(body)["created"]
+        self.assertEqual([self.store.get_task(i).category for i in created], ["casa"])
+
+    def test_say_without_token_is_forbidden(self):
+        response, _ = self.post({"action": "say", "text": "comprar tóner", "category": "casa"},
+                                **{"X-Hermes-Token": "x"})
+        self.assertEqual(response.status, 403)
+        self.assertEqual(self.store.pending_tasks(), [])
+
+    def test_unknown_category_over_http_is_a_400_with_the_message(self):
+        response, body = self.post({"action": "say", "text": "algo", "category": "cocina"})
+        self.assertEqual(response.status, 400)
+        self.assertEqual(json.loads(body)["error"], "La categoría cocina ya no existe; usa la caja de arriba.")
+        self.assertEqual(self.model.calls, 0)
 
 
 class EndpointTests(unittest.TestCase):

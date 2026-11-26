@@ -9,6 +9,7 @@ Uso (con Hermes parado, porque usa su puerto):
     python tests/browser/demo_server.py --sin-fuente    # sin el archivo de la tipografía
     python tests/browser/demo_server.py --puerto 47900 --minutos 30
     python tests/browser/demo_server.py --parar-con C:/ruta/parar   # se apaga al crear ese archivo
+    python tests/browser/demo_server.py --simular       # modelo ficticio: «lento», «falla», «pregunta»
 
 No es un test: `unittest discover` no lo recoge (no empieza por «test» y `tests/browser/` no es paquete).
 """
@@ -53,7 +54,32 @@ LONG = (
 )
 
 
-def build(folder: Path, port: int, without_font: bool) -> tuple[Any, Any]:
+SLOW_SECONDS = 25.0
+
+
+class SimulatedLLM:
+    """Modelo ficticio sin red para probar la caja de órdenes (`--simular`).
+
+    Según una palabra del texto: «lento» tarda 25 s y crea una tarea; «falla» da un error (la página
+    lo muestra como el de cualquier fallo); «pregunta» contesta conversando; cualquier otro texto crea
+    una tarea en «trabajo» (para comprobar que la categoría de la tarjeta la sustituye).
+    """
+
+    def interpret(self, text: str, *_: Any, **__: Any) -> dict[str, Any]:
+        words = text.lower()
+        if "falla" in words:
+            raise ValueError("Falla simulada: el modelo ficticio dio un error.")
+        if "pregunta" in words:
+            return {"intent": "chat"}
+        if "lento" in words:
+            time_module.sleep(SLOW_SECONDS)
+        return {"intent": "create_task", "title": text[:200], "category": "trabajo", "urgency": "media"}
+
+    def reply(self, text: str, *_: Any, **__: Any) -> str:
+        return "Respuesta simulada: ¿para cuándo quieres que lo deje?"
+
+
+def build(folder: Path, port: int, without_font: bool, simulate: bool = False) -> tuple[Any, Any]:
     """Arma la página como `hermes/__main__.py`, pero con piezas sin red y datos inventados."""
     os.environ["HERMES_HOME"] = str(folder)  # Nada se lee ni se escribe en la carpeta real de Hermes.
     from hermes import status as status_module
@@ -90,7 +116,7 @@ def build(folder: Path, port: int, without_font: bool) -> tuple[Any, Any]:
     )
     store = Store(config.db_path)
     now = lambda: datetime.now().astimezone()  # noqa: E731
-    assistant = Assistant(store, None, config, now=now)
+    assistant = Assistant(store, SimulatedLLM() if simulate else None, config, now=now)
 
     def no_network(*_: Any) -> Any:
         raise ValueError("En la demostración no se consulta internet ni el modelo.")
@@ -257,11 +283,13 @@ def main() -> int:
     parser.add_argument("--minutos", type=float, default=60, help="Se apaga solo después de este tiempo (0: nunca).")
     parser.add_argument("--parar-con", type=Path, metavar="ARCHIVO",
                         help="Se apaga, borrando sus datos, en cuanto exista este archivo (para pararlo desde otro proceso).")
+    parser.add_argument("--simular", action="store_true",
+                        help="Modelo ficticio sin red: «lento» tarda 25 s, «falla» da error, «pregunta» conversa y lo demás crea una tarea en «trabajo».")
     args = parser.parse_args()
     folder = Path(tempfile.mkdtemp(prefix="hermes-demo-"))
     store = None
     try:
-        server, store = build(folder, args.puerto, args.sin_fuente)
+        server, store = build(folder, args.puerto, args.sin_fuente, args.simular)
         if server is None:
             print(f"No se pudo abrir el puerto {args.puerto}: ¿sigue Hermes en marcha?", file=sys.stderr)
             return 1
