@@ -13,9 +13,10 @@ Si no, para y avísame.
 3. Ejecuta el comando de tests de CLAUDE.md y muéstrame el resultado. Si la tarea solo
    toca la interfaz, verifícala con el MCP de Playwright (vista móvil de
    375 px con browser_resize y modo oscuro con browser_emulate_media).
-Si $task tiene `Checkpoint: visual`: captura la pantalla con Playwright (375×812 y 1280×800, en
-   claro y en oscuro) en specs/$spec/checkpoint/, muéstrame las rutas y espera mi aprobación.
-4. Marca $task como hecha en tasks.md (`- [ ]` → `- [x]`) e indica qué RF cubre.
+4. Si $task tiene `Checkpoint: visual`: captura la pantalla con Playwright (375×812 y
+   1280×800, en claro y en oscuro) en specs/$spec/checkpoint/, muéstrame las rutas y
+   espera mi aprobación. Si no lo tiene, sáltate este paso.
+5. Marca $task como hecha en tasks.md (`- [ ]` → `- [x]`) e indica qué RF cubre.
 Si la tarea o el plan son incorrectos o imposibles, para y explícalo: no improvises
 otra solución.
 

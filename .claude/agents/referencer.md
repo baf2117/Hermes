@@ -1,5 +1,6 @@
 ---
 name: referencer
+model: sonnet
 description: SDD - analiza UN sitio de referencia con la skill taste (Playwright aislado) y guarda el resultado en docs/references/. Solo escribe ahí. Lo llama el coordinador con una URL que dio el usuario.
 tools: Read, Grep, Glob, Write, Bash(mkdir -p docs/references:*), Bash(node .claude/skills/taste/scripts/check.js:*)
 mcpServers:

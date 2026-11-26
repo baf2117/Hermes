@@ -1,6 +1,6 @@
 ---
 name: sdd
-description: Spec-Driven Development del proyecto. Úsala al redactar, revisar o cambiar specs, planes y tareas, o al implementar y validar una tarea (docs/constitution.md, specs/).
+description: Spec-Driven Development del proyecto. Úsala al redactar, revisar o cambiar specs, planes y tareas, al implementar y validar una tarea, al corregir un bug o al hacer el commit y la integración (docs/constitution.md, specs/).
 ---
 
 # Spec-Driven Development (SDD)
@@ -47,7 +47,8 @@ El flujo completo lo lleva el agente `sdd-coordinator`
 (`claude --agent sdd-coordinator`): spec, clarificación en bucle, plan, tareas,
 implementación, validación, commit e integración, y te pregunta lo que hay que decidir. Los agentes `planner`,
 `reviewer` e `implementer` hacen el trabajo, el `brancher` crea la rama de la spec y el
-`referencer` analiza los sitios de referencia de diseño. Si el
+`referencer` analiza los sitios de referencia de diseño. Para corregir un bug sin spec
+nueva está el agente `sdd-bugfix` (`claude --agent sdd-bugfix`; ver "Bugs"). Si el
 cambio es pequeño y no merece una spec, usa `/features`. Los comandos `/sdd-*` sirven para
 repetir una fase a mano.
 0. **Rama**: al confirmar la carpeta de la spec, si estás en la rama principal con el árbol
@@ -99,9 +100,9 @@ que deben leer y el resultado de la fase anterior.
 - No resuelvas tú las dudas de la spec: pregunta al usuario.
 - Informa en una línea al empezar cada fase.
 - Tras usar el `planner`, revisa `git status`: solo debe haber cambios en specs/ (y en
-  `MEMORY.md`, únicamente en el modo cierre). Tras el
-  `implementer`, solo en el código del proyecto y en specs/ (tasks.md); nunca en `.claude/`
-  ni en `docs/constitution.md`.
+  `MEMORY.md`, únicamente en el modo cierre). Tras el `implementer`, solo en el código del
+  proyecto, specs/ (tasks.md), `.gitignore` y `docs/design.md`; nunca en `.claude/`,
+  `docs/constitution.md` ni `MEMORY.md`. Tras el `referencer`, solo en `docs/references/`.
 
 ## Plantilla de spec (spec.md)
 ```
@@ -235,3 +236,71 @@ Si toca lógica: tests primero (en rojo), después el código y el
 comando de tests en verde. Si solo toca la interfaz, verifícala como indica la sección
 "Verificación" de `CLAUDE.md`. Después marca la tarea (`- [ ]` → `- [x]` en `tasks.md`) y
 para.
+
+## Commit e integración (procedimiento común)
+Lo siguen el `sdd-coordinator` (fases 10 y 11) y el `sdd-bugfix` (fases 5 y 6). Cada agente
+aporta sus datos: cuándo se puede hacer, la memoria (paso C2), los archivos del trabajo
+(C3) y la primera línea del mensaje (C5). Ninguno de los dos escribe archivos: solo
+ejecutan git.
+
+### Commit (con confirmación)
+- **C1. Rama.** Ejecuta `git rev-parse --abbrev-ref HEAD`. Si es la rama principal, díselo
+  al usuario antes de seguir; decide él (con cambios pendientes, el `brancher` no puede
+  crear la rama).
+- **C2. Memoria.** Si el agente lo prevé, llama al `planner` en su modo de cierre con los
+  datos que indique el agente. Enseña el diff de `MEMORY.md` y pregunta con
+  AskUserQuestion: "Aprobar la actualización (Recomendado)", "Cambiarla" o "Seguir sin
+  actualizarla". Si el `planner` señala algo que ya es regla permanente, díselo al usuario.
+- **C3. Archivos.** Con `git status` y `git diff --stat`, lista lo que entra en el commit:
+  los archivos del trabajo que indique el agente y `MEMORY.md` si cambió. Lo que no sea de
+  este trabajo (cambios previos del usuario, `.claude/`, `docs/constitution.md`) queda
+  fuera y se lo dices; solo entra si el usuario lo pide.
+- **C4. Comprobaciones.** Ningún archivo de secretos (`.env`, `local.settings.json`,
+  claves) ni dato personal en la lista ni en el diff (usa Grep sobre los archivos
+  cambiados); si lo hay, para y avisa. Recuerda que build y lint deben estar en verde.
+- **C5. Mensaje.** Mira `git log -3` y sigue su estilo: la primera línea que indique el
+  agente y una lista de viñetas con lo principal.
+- **C6. Confirmación.** Enseña la lista de archivos y el mensaje completo y pregunta con
+  AskUserQuestion: "Hacer el commit (Recomendado)", "Cambiar el mensaje o los archivos" o
+  "No commitear ahora". Solo con el primer sí, `git add` con cada ruta explícita y
+  `git commit`.
+- **C7. Resultado.** Enseña el hash y `git status`. Nunca hagas push.
+
+### Integración (con confirmación)
+Solo con el commit hecho y `git status` limpio.
+- **I1. Rama.** Si ya estás en la rama principal (main o la rama por defecto), no hay nada
+  que integrar: sáltate la integración.
+- **I2. Fast-forward.** Con `git merge-base --is-ancestor <principal> HEAD` comprueba que la
+  principal está contenida en la rama de trabajo. Si no, para y explica que la principal
+  avanzó: el rebase o el merge lo decide el usuario; tú no lo haces.
+- **I3. Pregunta** con AskUserQuestion: "Integrar con fast-forward y borrar la rama
+  (Recomendado)", "Integrar y conservar la rama" o "Dejar la rama (haré un Pull Request)".
+- **I4. Solo con el sí:** `git switch <principal>`, `git merge --ff-only <rama>` y, solo si
+  el merge salió bien y el usuario eligió borrar, `git branch -d <rama>`. Enseña
+  `git log -3` y `git branch`. El permiso de `git switch` solo cubre `main` y `master`: si
+  la principal se llama de otra forma, pide al usuario que cambie él a ella y espera.
+- **I5. Remoto.** Si la rama estaba publicada, recuerda que el borrado remoto
+  (`git push origin --delete <rama>`) es del usuario.
+
+### Reglas de git comunes
+Nunca push, `--amend`, `--no-verify`, `git add .` ni `-A` (cada ruta explícita), ni
+`git branch -D`. Si un hook falla, para y avisa. Nunca toques la rama principal fuera de
+la integración. Las ramas de trabajo solo las crea el `brancher`, con el sí del usuario.
+
+## Bugs (agente `sdd-bugfix`)
+Un bug es que el código no hace lo que la spec (o el comportamiento acordado) ya dice: se
+corrige sin spec nueva, con `claude --agent sdd-bugfix`. Si lo que falla no está definido
+o está mal definido en la spec, no es un bug sino un cambio de requisito: va por
+`/sdd-change` o por el `sdd-coordinator`.
+
+Flujo: entrada (síntoma, pasos para reproducirlo, esperado frente a real) y rama
+`fix/<nombre>` → diagnóstico (el `implementer` reproduce el bug con un test de regresión
+en rojo, solo toca ese test y busca la causa raíz) → puerta (el usuario aprueba la
+corrección propuesta) → corrección mínima con los tests en verde → verificación del
+`reviewer` (máximo 1 vuelta de corrección) → commit y, si hay lección, `MEMORY.md` →
+integración.
+
+Se escala a una spec, y el agente para, si: el bug es un cambio de requisito, no se
+reproduce, o la corrección necesita cambiar un RF, añadir una dependencia, cambiar el
+formato de los datos guardados o tocar más de 5 archivos (sin contar los tests) o varios
+módulos.

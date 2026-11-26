@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Este archivo guía a Claude Code (claude.ai/code) en este repositorio.
-Plantilla SDD: versión **0.7.1** (ver `VERSION` y `CHANGELOG.md`).
+Plantilla SDD: versión **0.8.0** (ver `VERSION` y `CHANGELOG.md`).
 
 ## Qué es esto
 
@@ -44,6 +44,7 @@ Los agentes leen estos comandos de aquí: mantenlos al día.
 
 ```bash
 claude --agent sdd-coordinator    # spec → clarificación → plan → tareas → implementación → validación → commit → integración
+claude --agent sdd-bugfix         # bug → test de regresión → causa → corrección → verificación → commit → integración
 ```
 
 Pasos sueltos: `/sdd-constitution`, `/sdd-spec`, `/sdd-clarify`, `/sdd-plan`, `/sdd-tasks`,

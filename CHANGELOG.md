@@ -8,6 +8,105 @@ ya usa la plantilla. Aplícalas en orden, de la versión siguiente a la tuya has
 última. Archivos de la plantilla frente a archivos del proyecto: ver "Actualizar un
 proyecto a una versión nueva" en el `README.md`.
 
+## 0.8.0
+
+- **Agente nuevo `sdd-bugfix`** (`claude --agent sdd-bugfix`): corrige UN bug sin spec
+  nueva. Entrada (síntoma, reproducción, esperado frente a real, RF afectado) y rama
+  `fix/<nombre>` → diagnóstico (test de regresión en rojo y causa raíz, sin corregir; el
+  `implementer` con `opus` en esa llamada) → **puerta**: el usuario aprueba la corrección →
+  corrección mínima con los tests en verde → verificación del `reviewer` (1 vuelta como
+  máximo) → commit `Fix: <síntoma>` (o `Fix (Spec NNN, RF-x): ...`) → integración. No toca
+  `specs/`. Escala a `/sdd-change` o al coordinador si es un cambio de requisito, no se
+  reproduce, o la corrección cambia un RF, añade una dependencia, cambia el formato de los
+  datos guardados o toca más de 5 archivos (sin tests) o varios módulos. Tools: los de git
+  del coordinador sin merge `--no-ff` ni worktrees.
+- **Commit e integración, en la skill `sdd`**: los pasos de las fases 10 y 11 del
+  coordinador pasan a la sección "Commit e integración" (C1–C7, I1–I5 y reglas de git
+  comunes), que siguen el coordinador y `sdd-bugfix` con sus propios datos (memoria,
+  archivos y mensaje). Las referencias a "paso b" y "paso d" del coordinador pasan a C2 y
+  C4. Sin cambios de comportamiento.
+- `implementer`: modos diagnóstico y corrección de bug (sin spec aprobada ni `tasks.md`;
+  en diagnóstico solo toca el test de regresión).
+- `reviewer`: modo verificación de bug (test de regresión que prueba el síntoma, causa raíz,
+  diff mínimo, ningún RF cambiado), con el mismo formato de veredicto.
+- `brancher`: también crea ramas `fix/<nombre>`; nuevo permiso `Bash(git switch -c fix/:*)`.
+- `planner`: modo cierre de bug, que solo añade una lección a "Aprendizajes y errores a
+  evitar" de `MEMORY.md`, con veredicto aprobado y el sí del usuario.
+- Skill `sdd` (sección "Bugs" y descripción), README ("Corregir un bug", estructura y
+  reglas) y `CLAUDE.md` (comando de `sdd-bugfix` en "Flujo SDD").
+
+### Migración desde 0.7.3
+1. Copia `.claude/agents/sdd-bugfix.md` de la plantilla.
+2. Copia `.claude/skills/sdd/SKILL.md` (o, si la personalizaste, añade las secciones
+   "Commit e integración" y "Bugs", la frase de `sdd-bugfix` en "Coordinación con agentes"
+   y la descripción nueva).
+3. `.claude/agents/sdd-coordinator.md`: sustituye las fases 10 y 11 por las de la
+   plantilla y, en la fase 6, cambia "sin su paso b" por "sin su paso C2" (dos veces) y
+   "paso d" por "paso C4".
+4. `.claude/agents/implementer.md`, `reviewer.md`, `planner.md` y `brancher.md`: añade las
+   secciones de bug y actualiza `description`; en `brancher`, añade a `tools`
+   `Bash(git switch -c fix/:*)`. Si el `reviewer` tiene ejecutores de tests añadidos por
+   el proyecto, consérvalos.
+5. `CLAUDE.md`: añade la línea de `claude --agent sdd-bugfix` en "Flujo SDD".
+6. Actualiza `VERSION` a `0.8.0`.
+
+## 0.7.3
+
+- **Modelo fijo por agente** (campo `model`, con alias): `planner` y `reviewer` en `opus`
+  (spec, plan, clarificación y validación mandan sobre todo lo demás), `implementer` y
+  `referencer` en `sonnet`, `brancher` en `haiku` (solo ejecuta git) y `sdd-coordinator`
+  en `inherit` (el de la sesión). El implementer no baja a `haiku`: un fallo suyo cuesta
+  más vueltas de corrección de lo que ahorra.
+- **Coordinador sin creación de ramas por permiso:** `Bash(git switch:*)` permitía
+  `git switch -c` con cualquier nombre (el `deny` de `-c` se retiró en 0.6.0 para el
+  `brancher`). Pasa a `Bash(git switch main)` y `Bash(git switch master)`, lo único que
+  necesita en la fase 11. Si la rama principal tiene otro nombre, el coordinador pide al
+  usuario que cambie él.
+- `.claude/settings.json`: nuevos `deny` `Bash(rm -fr:*)`, `Bash(rm -r -f:*)` y
+  `Bash(rm -f -r:*)`; `Read(./.env.local)` y `Read(./.env.production)` se sustituyen por
+  `Read(./.env.*)`, que también bloquea `.env.example`.
+- README y `MAINTAINING.md`: los `deny` comparan el principio del comando; un `--force`
+  puesto al final no lo paran. `MAINTAINING.md` ya no dice que los `deny` impiden crear
+  ramas.
+- Skill `sdd`, "Reglas de la coordinación": igual que el coordinador (tras el
+  `implementer` también `.gitignore` y `docs/design.md`, nunca `MEMORY.md`; tras el
+  `referencer`, solo `docs/references/`).
+- `/sdd-implement`: el checkpoint visual pasa a ser el paso 4 numerado.
+
+### Migración desde 0.7.2
+1. `.claude/agents/sdd-coordinator.md`: en `tools`, sustituye `Bash(git switch:*)` por
+   `Bash(git switch main), Bash(git switch master)` (si tu rama principal tiene otro
+   nombre, añádela y anótalo en "Personalizaciones de la plantilla"); en la fase 11,
+   paso d, añade la frase sobre el permiso de `git switch`.
+2. `.claude/settings.json`: añade a `deny` `Bash(rm -fr:*)`, `Bash(rm -r -f:*)` y
+   `Bash(rm -f -r:*)`; sustituye `Read(./.env.local)` y `Read(./.env.production)` por
+   `Read(./.env.*)`. Si algún agente necesita leer `.env.example`, no lo añadas y anótalo
+   como personalización.
+3. Copia `.claude/commands/sdd-implement.md` y sustituye "Reglas de la coordinación" de
+   `.claude/skills/sdd/SKILL.md` por las de la plantilla.
+4. `README.md`: actualiza la línea de los `deny` en "Reglas que el flujo hace cumplir" y
+   añade el párrafo de modelos al paso 3 de "Cómo empezar".
+5. En cada agente de `.claude/agents/`, añade tras `name:` la línea `model:` con el valor
+   de la plantilla. Si el proyecto ya usaba otro modelo en alguno, consérvalo y anótalo en
+   "Personalizaciones de la plantilla".
+6. Actualiza `VERSION` a `0.7.3`.
+
+## 0.7.2
+
+- **`MAINTAINING.md`**: guía para quien mantiene el repositorio de la plantilla (persona o
+  Claude): qué es el repositorio, cómo se hace una versión, convenciones, pautas de los briefs
+  de actualización, estado (qué está probado y qué no), pendientes e incidencias conocidas.
+- `CLAUDE.md`: el párrafo inicial, que se borra al empezar un proyecto, indica que en el
+  repositorio de la plantilla hay que leer `MAINTAINING.md` en lugar de seguir `CLAUDE.md`.
+  Así un Claude nuevo no confunde la plantilla con un proyecto sin configurar.
+- README: `MAINTAINING.md` en "Qué incluye" y su borrado en el paso 1 de "Cómo empezar".
+
+### Migración desde 0.7.1
+1. Nada que aplicar en los proyectos: `MAINTAINING.md` es solo del repositorio de la
+   plantilla. Si un proyecto lo copió, bórralo.
+2. Si el párrafo inicial de `CLAUDE.md` sigue sin borrar en el proyecto, bórralo entero.
+3. Actualiza `VERSION` a `0.7.2`.
+
 ## 0.7.1
 
 - **Agente nuevo `referencer`**: ejecuta la skill `taste` sobre UNA URL que el usuario dio al

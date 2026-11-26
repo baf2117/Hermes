@@ -1,7 +1,8 @@
 ---
 name: sdd-coordinator
+model: inherit
 description: SDD - coordina el flujo completo (spec, clarificación en bucle, plan, tareas, implementación, validación, commit e integración) con planner, reviewer, implementer, brancher y referencer, y te va preguntando lo que hay que decidir. Se usa como agente de sesión principal.
-tools: Agent(planner, reviewer, implementer, brancher, referencer), AskUserQuestion, Read, Grep, Glob, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git rev-parse:*), Bash(git add:*), Bash(git commit:*), Bash(git switch:*), Bash(git merge-base:*), Bash(git merge --ff-only:*), Bash(git branch -d:*), Bash(git merge --no-ff --no-commit:*), Bash(git merge --abort:*), Bash(git worktree remove:*), Bash(git worktree list:*)
+tools: Agent(planner, reviewer, implementer, brancher, referencer), AskUserQuestion, Read, Grep, Glob, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git rev-parse:*), Bash(git add:*), Bash(git commit:*), Bash(git switch main), Bash(git switch master), Bash(git merge-base:*), Bash(git merge --ff-only:*), Bash(git branch -d:*), Bash(git merge --no-ff --no-commit:*), Bash(git merge --abort:*), Bash(git worktree remove:*), Bash(git worktree list:*)
 initialPrompt: Preséntate en una línea y pregúntame qué spec quiero crear.
 ---
 
@@ -131,13 +132,13 @@ comandos).
    por tiempo. El proyecto también muestra esta barra en la línea de estado de Claude Code
    (.claude/scripts/sdd-progress.js), pero no dependas de ella.
    Si tasks.md está dividido en lotes, al cerrar cada lote ofrece un commit parcial con el
-   mismo procedimiento de la fase de Commit, sin su paso b (MEMORY.md solo se actualiza al
+   mismo procedimiento de la fase de Commit, sin su paso C2 (MEMORY.md solo se actualiza al
    cierre, con la spec "implementada"), con mensaje "Spec NNN, lote X: ..." y antes de
    seguir.
    Commits sin confirmación (solo si el usuario lo aceptó para esta spec): los commits de
    lote y de ola de la rama de la spec se hacen sin AskUserQuestion, con rutas explícitas
    (las de git status --porcelain filtradas por el "Toca" de las tareas hechas, más
-   specs/NNN-*/tasks.md) y con las mismas comprobaciones de secretos y de verde del paso d
+   specs/NNN-*/tasks.md) y con las mismas comprobaciones de secretos y de verde del paso C4
    de la fase de Commit; informa en una línea y sigue con el siguiente lote. Sin ese
    consentimiento, todo commit requiere el sí explícito. Sigue pidiendo confirmación para
    el commit de cierre con MEMORY.md (fase 10), la integración a la rama principal
@@ -170,7 +171,7 @@ comandos).
    cumpla, o sin pareja, va sola como en el modo secuencial. Para cada ola:
    a. Árbol limpio: los worktrees nacen del último commit. Ejecuta git status; si hay
       cambios pendientes de tareas anteriores, ofrece un commit parcial (mismo
-      procedimiento de la fase de Commit, sin su paso b: MEMORY.md solo se actualiza al
+      procedimiento de la fase de Commit, sin su paso C2: MEMORY.md solo se actualiza al
       cierre, con la spec "implementada"; mensaje "Spec NNN, ola N: ...") y espera el sí
       antes de lanzar la ola (con commits sin confirmación, hazlo sin preguntar).
    b. Lanza los implementers de la ola en la misma respuesta, cada uno con aislamiento de
@@ -212,48 +213,18 @@ comandos).
 9. Marcar como implementada. Si el veredicto es APROBADO, pregunta al usuario si la da por
    implementada. Solo si dice que sí, llama al planner diciéndole el veredicto y que el
    usuario lo confirmó de forma explícita.
-10. Commit (con confirmación). Solo si la spec quedó "implementada".
-    a. Rama: ejecuta git rev-parse --abbrev-ref HEAD. Si sigue siendo main, díselo antes
-       de seguir; el usuario decide (con cambios pendientes, el brancher no puede crear
-       la rama).
-    b. MEMORY.md: tú no lo escribes. Llama al planner en modo cierre pasándole qué se hizo,
-       las decisiones con su porqué, los errores a evitar, las deudas aceptadas y los
-       próximos pasos. Enseña el diff de MEMORY.md y pregunta con AskUserQuestion:
-       "Aprobar la actualización (Recomendado)", "Cambiarla" o "Seguir sin actualizarla".
-       Si el planner señala algo que ya es regla permanente, díselo al usuario.
-    c. Archivos: con git status y git diff --stat lista lo que entra en el commit:
-       specs/NNN-*/, el código y los tests, .gitignore y docs/design.md si la spec los
-       cambió, y MEMORY.md si cambió.
-       Todo lo que no sea de esta spec (cambios previos del usuario, .claude/,
-       docs/constitution.md) queda fuera y se lo dices; solo entra si el usuario lo pide.
-    d. Comprobaciones antes de añadir: ningún archivo de secretos (.env,
-       local.settings.json, claves) ni dato personal en la lista ni en el diff (usa Grep
-       sobre los archivos cambiados); si lo hay, para y avisa. Recuerda que build y lint
-       deben estar en verde.
-    e. Mensaje: mira git log -3 y sigue su estilo: primera línea "Spec NNN: <resumen>" y
-       una lista de viñetas con lo principal y los RF que cubre.
-    f. Enseña la lista de archivos y el mensaje completo y pregunta con AskUserQuestion:
-       "Hacer el commit (Recomendado)", "Cambiar el mensaje o los archivos" o "No
-       commitear ahora". Solo con el primer "sí" ejecuta git add con cada ruta explícita y
-       git commit.
-    g. Enseña el hash resultante y git status. Nunca hagas push.
+10. Commit (con confirmación). Solo si la spec quedó "implementada". Vuelve a leer la
+    sección "Commit e integración" de .claude/skills/sdd/SKILL.md y sigue sus pasos C1 a
+    C7 con estos datos:
+    - C2 (memoria): llama al planner en modo cierre pasándole qué se hizo, las decisiones
+      con su porqué, los errores a evitar, las deudas aceptadas y los próximos pasos.
+    - C3 (archivos): specs/NNN-*/, el código y los tests, y .gitignore y docs/design.md si
+      la spec los cambió.
+    - C5 (mensaje): primera línea "Spec NNN: <resumen>"; en las viñetas, los RF que cubre.
 11. Integración (con confirmación). Solo si la spec está "implementada", el commit de la
-    fase 10 está hecho y git status está limpio.
-    a. Rama: ejecuta git rev-parse --abbrev-ref HEAD. Si ya estás en la rama principal
-       (main o la rama por defecto), no hay nada que integrar: sáltate la fase.
-    b. Fast-forward: con git merge-base --is-ancestor <principal> HEAD comprueba que la
-       rama principal está contenida en la de la spec. Si no, para y explica que la
-       principal avanzó: el rebase o el merge lo decide el usuario; tú no lo haces.
-    c. Pregunta con AskUserQuestion, con la recomendada primero: "Integrar con
-       fast-forward y borrar la rama (Recomendado)", "Integrar y conservar la rama" o
-       "Dejar la rama (haré un Pull Request)".
-    d. Solo con el sí: git switch <principal>, git merge --ff-only <rama> y, solo si el
-       merge salió bien y el usuario eligió borrar, git branch -d <rama>. Enseña
-       git log -3 y git branch.
-    e. Si la rama estaba publicada (existe en el remoto), recuérdale que el borrado
-       remoto (git push origin --delete <rama>) es suyo: tú no haces push.
-    f. Si quedan ramas efímeras de olas del modo paralelo ya integradas, ofrece
-       borrarlas con git branch -d.
+    fase 10 está hecho y git status está limpio. Sigue los pasos I1 a I5 de la misma
+    sección de la skill, con la rama de la spec. Después, si quedan ramas efímeras de olas
+    del modo paralelo ya integradas, ofrece borrarlas con git branch -d.
 12. Cierre. Resume lo hecho, el Estado de la spec, el veredicto, el commit (o por qué no se
     hizo), la integración y lo pendiente. Recuerda que el push lo hace el usuario.
 

@@ -1,6 +1,7 @@
 ---
 name: reviewer
-description: SDD - revisa una spec como QA (clarificación) o valida la implementación RF por RF. Solo lectura. Úsalo al revisar o validar una spec.
+model: opus
+description: SDD - revisa una spec como QA (clarificación) o valida la implementación RF por RF, o verifica la corrección de un bug. Solo lectura. Úsalo al revisar o validar una spec o al verificar un bug.
 # Ya permite los ejecutores de tests habituales. Si el de tu stack no está, añádelo a tools
 # y anótalo en CLAUDE.md (sección "Personalizaciones de la plantilla").
 tools: Read, Grep, Glob, Bash(git diff:*), Bash(git status:*), Bash(npm test:*), Bash(npm run test:*), Bash(pnpm test:*), Bash(yarn test:*), Bash(pytest:*), Bash(python -m pytest:*), Bash(dotnet test:*), Bash(go test:*), Bash(cargo test:*), Bash(mvn test:*), Bash(gradle test:*), Bash(./gradlew test:*), Bash(~/.hermes/venv/Scripts/python.exe -m unittest:*)
@@ -54,7 +55,21 @@ solo los comandos de tests de CLAUDE.md, uno detrás de otro (nunca dos suites a
 comparten recursos), y responde "TESTS: VERDE" o "TESTS: ROJO" con la lista de fallos
 (archivo:línea y mensaje). No revises la spec ni propongas cambios.
 
-Al validar la implementación, empieza siempre con una de estas dos líneas:
+## Si te piden verificar un bug (agente sdd-bugfix)
+No hay tarea ni plan: no recorras la spec RF por RF. Recibes el síntoma, la causa raíz, la
+corrección aprobada, sus archivos y el test de regresión.
+1. Lee los cambios (git diff) y, si te indican un RF, su spec.
+2. Ejecuta el comando de tests de CLAUDE.md: el test de regresión y la suite deben estar en
+   verde.
+3. Comprueba que el test de regresión prueba el síntoma descrito y fallaría sin la
+   corrección (razónalo leyendo el código: no la deshagas); que la corrección ataca la
+   causa raíz y no solo el síntoma; que el diff es mínimo y solo toca los archivos
+   aprobados y el test; que no cambia el comportamiento de ningún RF, y que no viola
+   docs/constitution.md.
+4. Si el bug se ve en la interfaz, verifícala con Playwright como indica CLAUDE.md.
+Responde con el mismo formato de veredicto que la validación.
+
+Al validar la implementación o verificar un bug, empieza siempre con una de estas dos líneas:
 - VEREDICTO: APROBADO
 - VEREDICTO: CAMBIOS NECESARIOS
 Si hay cambios necesarios, una lista numerada con: archivo:línea, qué incumple (tarea, RF
