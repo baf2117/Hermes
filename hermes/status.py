@@ -402,6 +402,20 @@ body.can-speak .toast { bottom:calc(var(--sp-7) * 2 + env(safe-area-inset-bottom
 .say { display:flex; gap:var(--sp-2); margin:0 0 var(--sp-4); }
 .say input { flex:1; min-width:0; }
 .say .primary { flex:none; margin-left:0; min-height:44px; }
+/* Carga (spec 002): barra fija en el borde superior, visible en todas las vistas, y texto de espera junto al campo de origen. */
+#loadbar { position:fixed; top:env(safe-area-inset-top); left:0; right:0; z-index:6; height:var(--sp-1); overflow:hidden; pointer-events:none; }
+#loadbar[hidden] { display:none; }
+#loadbar i { display:block; width:40%; height:100%; background:var(--accent); animation:loadbar 1.6s linear infinite; }
+@keyframes loadbar { from { transform:translateX(-100%); } to { transform:translateX(250%); } }
+@keyframes loadbar-fade { from { opacity:1; } to { opacity:.7; } }
+.wait { margin:0; color:var(--ink-2); font-size:var(--fs-sm); font-weight:500; line-height:1.4; }
+.wait[hidden] { display:none; }
+#say-wait { margin:calc(-1 * var(--sp-2)) 0 var(--sp-4); }
+.group-say { flex-wrap:wrap; }
+.group-say .wait { flex:0 0 100%; }
+@media (prefers-reduced-motion: reduce) {
+  #loadbar i { width:100%; animation:loadbar-fade 1s linear infinite alternate; }
+}
 /* Contadores por estado: botones con cifra tabular; el elegido, con borde de acento de 2 px y fondo. */
 #stats { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:var(--sp-3); margin:0 0 var(--sp-4); }
 #stats > * { min-width:0; }
@@ -432,9 +446,20 @@ body.can-speak .toast { bottom:calc(var(--sp-7) * 2 + env(safe-area-inset-bottom
 .group-head { display:flex; align-items:center; gap:var(--sp-2); min-height:44px; padding:var(--sp-3) var(--sp-4); border-bottom:1px solid var(--line);
   font-size:var(--fs-lg); font-weight:600; line-height:1.3; }
 .group-head .name { min-width:0; overflow-wrap:anywhere; text-transform:capitalize; }
-button.group-head { width:100%; font:inherit; font-size:var(--fs-lg); font-weight:600; line-height:1.3; color:inherit; text-align:left;
-  background:none; border:0; border-bottom:1px solid var(--line); cursor:pointer; }
-button.group-head:focus-visible { outline-offset:-2px; }
+/* Cabecera de tarjeta (spec 002): el botón de minimizar y el «+» son hermanos dentro de la cabecera. */
+.group-head.split { padding:0; gap:0; }
+.group-toggle { flex:1; min-width:0; display:flex; align-items:center; gap:var(--sp-2); min-height:44px; padding:var(--sp-3) var(--sp-4);
+  font:inherit; font-size:var(--fs-lg); font-weight:600; line-height:1.3; color:inherit; text-align:left; background:none; border:0; cursor:pointer; }
+.group-toggle:focus-visible { outline-offset:-2px; }
+.group-head .group-add { flex:none; margin:0 var(--sp-2) 0 0; }
+/* Campo de categoría (spec 002): una fila bajo la cabecera, también con la tarjeta minimizada. */
+.group-say { display:flex; align-items:center; gap:var(--sp-2); margin:0; padding:var(--sp-3) var(--sp-4); }
+.group-say:not(:last-child) { border-bottom:1px solid var(--line); }
+.group.closed .group-head + .group-say { border-top:1px solid var(--line); }
+.group-say input { flex:1; min-width:0; background:var(--surface-soft); }
+.group-say .ghost { flex:none; min-height:44px; }
+.group-say .icon-btn { flex:none; margin:0; }
+.group-say + .task { border-top:0; }
 .group-head .chev { flex:none; width:8px; height:8px; margin:0 var(--sp-1) var(--sp-1); border:solid var(--ink-2); border-width:0 2px 2px 0;
   transform:rotate(45deg); transition:transform var(--dur-1) var(--ease-out); }
 .group.closed .group-head { border-bottom:0; }
@@ -523,7 +548,7 @@ button.group-head:focus-visible { outline-offset:-2px; }
   #stats .stat:not([aria-pressed="true"]):hover { border-color:var(--line-strong); }
   .mode button:not([aria-pressed="true"]):hover { color:var(--ink); }
   .filters button:not([aria-pressed="true"]):hover { color:var(--ink); border-color:var(--line-strong); }
-  button.group-head:hover { background:var(--surface-soft); }
+  .group-toggle:hover { background:var(--surface-soft); }
   .task-main.clickable:hover .task-title { text-decoration:underline; }
   .tick:not(:disabled):hover::before { border-color:var(--accent); }
   .tick:not([aria-pressed="true"]):not(:disabled):hover span { visibility:visible; color:var(--accent); }
@@ -549,6 +574,8 @@ button.group-head:focus-visible { outline-offset:-2px; }
   .filters::-webkit-scrollbar { display:none; }
   .task { gap:var(--sp-1); padding:0 var(--sp-3) var(--sp-3); }
   .group-head { padding-left:var(--sp-3); padding-right:var(--sp-3); }
+  .group-toggle { padding-left:var(--sp-3); padding-right:var(--sp-3); }
+  .group-say { padding-left:var(--sp-3); padding-right:var(--sp-3); }
   /* Siete días caben a 375 px (también con barra de desplazamiento) con celdas de al menos 44×48: sin relleno y 2 px de separación. */
   .cal { padding:0; }
   .cal-head { padding:var(--sp-1) var(--sp-1) 0; }
@@ -1370,6 +1397,8 @@ dialog#rc-photo { width:min(560px, calc(100vw - 2 * var(--sp-4))); overflow:hidd
 </style>
 </head>
 <body>
+<div id="loadbar" role="progressbar" aria-label="Hermes está pensando…" aria-busy="true" hidden><i></i></div>
+<div class="sr-only" id="say-status" role="status"></div>
 <header>
   <div class="bar">
     <div class="brand"><svg class="brand-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle class="bm-bg" cx="50" cy="50" r="50"/><g class="bm-fg"><rect x="20" y="22" width="17" height="56" rx="2.5"/><rect x="63" y="22" width="17" height="56" rx="2.5"/><polygon points="28,48.4 72,34.9 72,52.6 28,66.1"/></g></svg>Hermes</div>
@@ -1394,6 +1423,7 @@ dialog#rc-photo { width:min(560px, calc(100vw - 2 * var(--sp-4))); overflow:hidd
     <input id="say-input" maxlength="500" enterkeyhint="send" placeholder="Escribe una tarea o una orden…" aria-label="Escribe una tarea o una orden">
     <button type="submit" class="primary" id="say-send">Enviar</button>
   </form>
+  <div class="wait" id="say-wait" hidden></div>
   <div class="stats" id="stats" role="group" aria-label="Filtrar por estado">
     <button type="button" class="stat" data-state="pendientes" aria-pressed="true"><b id="s-pending">–</b><span id="s-pending-label">Pendientes</span></button>
     <button type="button" class="stat" data-state="urgentes" aria-pressed="false" id="s-urgent-box"><b id="s-urgent">–</b><span>Urgentes</span></button>
@@ -1465,6 +1495,7 @@ dialog#rc-photo { width:min(560px, calc(100vw - 2 * var(--sp-4))); overflow:hidd
     <a href="#apuntes/lecturas" data-sub="lecturas">Lecturas<span id="ap-tab-lecturas"></span></a>
   </nav>
   <div class="set-note" id="ap-quiet" hidden><span id="ap-quiet-text"></span><button type="button" class="ghost" id="ap-quiet-off" style="margin-left:0">Quitar el silencio</button></div>
+  <template id="add-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></template>
   <template id="ap-x-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></template>
   <div class="ap-grid">
     <section class="ap-page" data-sub="listas" hidden>
@@ -1663,8 +1694,8 @@ async function send(path, body) {
     headers: { "Content-Type": "application/json", "X-Hermes-Token": TOKEN },
     body: JSON.stringify(body)
   });
-  if (res.status === 401) { location.href = "/login"; throw new Error("La sesión terminó; entra de nuevo."); }
-  if (res.status === 403) { location.reload(); throw new Error("Hermes se reinició; recargando la página…"); }
+  if (res.status === 401) { location.href = "/login"; throw Object.assign(new Error("La sesión terminó; entra de nuevo."), { session: true }); }
+  if (res.status === 403) { location.reload(); throw Object.assign(new Error("Hermes se reinició; recargando la página…"), { session: true }); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "No se pudo guardar.");
   return data;
@@ -1716,6 +1747,175 @@ function toast(message, undoId, undoAction) {
 }
 function hideToast() { $("toast").classList.remove("show"); }
 
+/* ---------- Campo de categoría (spec 002) ---------- */
+// Solo hay uno abierto a la vez (RF-27): { cat, form, input }. Es un único nodo que sobrevive a renderTasks (RF-10).
+let comp = null;
+let compFocus = null;  // El control del campo que tenía el foco antes de volver a dibujar, y su selección.
+function addButton(cat) { return [...document.querySelectorAll(".group-add")].find(b => b.dataset.focus === "add:" + cat) || null; }
+function compHasFocus() { return !!comp && comp.form.contains(document.activeElement); }
+function rememberCompFocus() {
+  const el = document.activeElement;
+  compFocus = compHasFocus() ? { el, start: el.selectionStart, end: el.selectionEnd, dir: el.selectionDirection } : null;
+}
+function closeComp(refocus) {
+  if (!comp) return;
+  const cat = comp.cat;
+  comp.form.remove();
+  comp = null;
+  document.querySelectorAll(".group-add").forEach(b => b.setAttribute("aria-expanded", "false"));
+  const add = refocus ? addButton(cat) : null;
+  if (add) add.focus();
+}
+function buildComp(cat) {
+  const form = text("form", "group-say", "");
+  form.autocomplete = "off";
+  const input = document.createElement("input");
+  input.maxLength = 500;
+  input.setAttribute("enterkeyhint", "send");
+  input.placeholder = "Nueva tarea en " + cat + "…";
+  input.setAttribute("aria-label", "Nueva tarea en " + cat);
+  const submit = text("button", "ghost", "Enviar");
+  submit.type = "submit";
+  submit.setAttribute("aria-label", "Enviar a " + cat);
+  const close = text("button", "icon-btn", "");
+  close.type = "button";
+  close.setAttribute("aria-label", "Cerrar");
+  close.appendChild($("ap-x-icon").content.firstElementChild.cloneNode(true));
+  close.onclick = () => { if (!sends.has(sendKey(cat))) closeComp(true); };
+  form.addEventListener("submit", event => { event.preventDefault(); sendOrder(cat, input); });
+  form.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    if (!sends.has(sendKey(cat))) closeComp(true);  // Con un envío en curso no hace nada (RF-29).
+  });
+  const wait = text("div", "wait", "");
+  wait.hidden = true;
+  form.append(input, submit, close, wait);
+  return { cat, form, input, sendBtn: submit, closeBtn: close, wait };
+}
+// El «+» abre el campo de su categoría (también con la tarjeta minimizada) y, si ya estaba abierto, lo cierra y descarta lo escrito.
+function toggleComp(cat, add) {
+  if (comp && comp.cat === cat) { if (!sends.has(sendKey(cat))) closeComp(true); return; }
+  closeComp();
+  comp = buildComp(cat);
+  const running = sends.get(sendKey(cat));
+  if (running) comp.input.value = running.text;  // Su envío sigue en curso: se ve el texto enviado, bloqueado (RF-4, RF-29).
+  else if (keep.has(cat)) { comp.input.value = keep.get(cat); keep.delete(cat); }  // Un envío fallido con el campo cerrado (RF-31).
+  add.setAttribute("aria-expanded", "true");
+  add.closest(".group-head").after(comp.form);
+  pintar();
+  comp.input.focus();
+}
+/* ---------- Envíos a Hermes (spec 002) ---------- */
+// Un envío en curso por campo de origen (RF-15): la clave es «say» (caja de arriba) o «cat:<categoría>».
+const sends = new Map();
+// Texto de un envío fallido cuyo campo se cerró, por categoría; vuelve al reabrir su «+» (RF-31).
+const keep = new Map();
+// Errores de RF-32 que da el servidor; la página los reconoce por su texto exacto (plan D-4).
+const GONE_TEXT = "La categoría <categoría> ya no existe; usa la caja de arriba.";
+const GONE_EMPTY_TEXT = "Esa categoría ya no existe; usa la caja de arriba.";
+function sendKey(cat) { return cat === null ? "say" : "cat:" + cat; }
+// Compone el texto del panel: prefijo con la categoría, cuerpo y, si hay, una línea más (RF-34).
+function panelText(cat, body, extra) { return (cat ? "En " + cat + ": " : "") + body + (extra ? "\\n" + extra : ""); }
+// Bloquea o libera los campos de origen según haya envío en curso (RF-29).
+const WAIT_TEXT = "Hermes está pensando…";
+const WAIT_SLOW_TEXT = "Sigue pensando…";
+const WAIT_SLOW_MS = 20000;
+function waitText(s) { return s && s.slow ? WAIT_SLOW_TEXT : WAIT_TEXT; }
+function pintar() {
+  const top = sends.has("say");
+  $("say-input").readOnly = top;
+  $("say-send").disabled = top;
+  $("say-form").setAttribute("aria-busy", String(top));
+  $("say-wait").hidden = !top;
+  $("say-wait").textContent = top ? waitText(sends.get("say")) : "";
+  const bar = $("loadbar");
+  bar.hidden = sends.size === 0;
+  bar.setAttribute("aria-busy", String(sends.size > 0));
+  if (!comp) return;
+  const busy = sends.has(sendKey(comp.cat));
+  comp.input.readOnly = busy;
+  comp.sendBtn.disabled = busy;
+  comp.closeBtn.disabled = busy;
+  comp.form.setAttribute("aria-busy", String(busy));
+  comp.wait.hidden = !busy;
+  comp.wait.textContent = busy ? waitText(sends.get(sendKey(comp.cat))) : "";
+}
+// Anuncia en la única región viva (se vacía antes para que un texto repetido se vuelva a leer).
+let announceTimer = 0;
+function announce(message) {
+  const region = $("say-status");
+  region.textContent = "";
+  clearTimeout(announceTimer);
+  if (message) announceTimer = setTimeout(() => { region.textContent = message; }, 60);
+}
+// El campo de origen de un envío está a la vista: la caja de arriba con la vista Tareas, o su campo de categoría abierto.
+function originShown(s) {
+  if ($("view-tareas").hidden) return false;
+  return s.cat === null || Boolean(comp && comp.cat === s.cat && comp.form.isConnected);
+}
+function terminar(s) {
+  clearTimeout(s.timer);
+  sends.delete(sendKey(s.cat));
+  pintar();
+  if (sends.size === 0) announce("");
+}
+// Envía la orden por «say» (con «category» desde una tarjeta); el éxito vacía la caja o cierra el campo (RF-17).
+async function sendOrder(cat, input) {
+  const order = input.value.trim();
+  if (!order) return;
+  const key = sendKey(cat);
+  if (sends.has(key)) return;
+  const s = { cat, text: order, slow: false, timer: 0 };
+  sends.set(key, s);
+  // A los 20 s el texto cambia y, solo si su campo de origen se ve, se anuncia (RF-14, RF-16). Un contador por envío.
+  s.timer = setTimeout(() => { s.slow = true; pintar(); if (originShown(s)) announce(WAIT_SLOW_TEXT); }, WAIT_SLOW_MS);
+  if (cat !== null && comp && comp.cat === cat && comp.form.contains(document.activeElement)) comp.input.focus();  // «Enviar» se desactiva: el foco queda en el campo.
+  pintar();
+  announce(WAIT_TEXT);
+  try {
+    const body = { action: "say", text: order };
+    if (cat !== null) body.category = cat;
+    const data = await send("/tasks", body);
+    let inside = false;
+    // El filtro que cuenta es el de ahora, al llegar la respuesta, y solo en la Lista de Tareas (RF-33).
+    const view = { state: stateFilter, chip: filter, list: !$("view-tareas").hidden && taskMode !== "calendario" };
+    terminar(s);
+    if (cat === null) $("say-input").value = "";
+    else if (comp && comp.cat === cat) { inside = compHasFocus(); closeComp(false); }
+    await loadTasks(true);
+    const hidden = view.list && lastTasks && hiddenByFilter(lastTasks, data.created, view.state, view.chip);
+    talkShow("", panelText(cat, data.message, hidden ? "No se ve con el filtro actual." : ""));
+    if (inside) (addButton(cat) || $("say-input")).focus();
+  } catch (e) {
+    terminar(s);
+    if (e && e.session) return;  // 401/403: la página ya va al acceso o recarga; no se guarda ni se muestra nada (RF-18).
+    const err = e instanceof TypeError ? "No pude comunicarme con Hermes. Revisa tu conexión." : e.message;
+    const gone = cat !== null && (err === GONE_TEXT.replace(/<[^>]+>/, () => cat) || err === GONE_EMPTY_TEXT);  // RF-32.
+    const open = cat === null || (!!comp && comp.cat === cat);  // El texto sigue en su campo, ya editable (RF-18).
+    if (!open) keep.set(cat, order);  // Campo cerrado: el texto vuelve al reabrir su «+» (RF-31).
+    const noAdd = $("view-tareas").hidden || !addButton(cat);
+    const echo = gone || (!open && noAdd);  // Sin «+» al que volver, el panel repite el texto (RF-31, RF-32).
+    talkShow("", panelText(gone ? null : cat, err, echo ? "Texto enviado: «" + order + "»" : ""), true);
+  }
+}
+// Tras dibujar la lista o cambiar de vista: si el campo ya no está a la vista, se cierra y se descarta (RF-30);
+// si quedó, vuelve el foco y la selección (RF-10).
+function reconciliar() {
+  const saved = compFocus;
+  compFocus = null;
+  if (!comp) return;
+  if (!comp.form.isConnected || $("view-tareas").hidden) {
+    closeComp();
+    if (saved && !$("view-tareas").hidden) $("say-input").focus();
+    return;
+  }
+  if (saved && saved.el.isConnected) {
+    saved.el.focus();
+    if (saved.start !== null && saved.start !== undefined) saved.el.setSelectionRange(saved.start, saved.end, saved.dir || "none");
+  }
+}
+
 /* ---------- Navegación ---------- */
 const VIEWS = ["tareas", "apuntes", "consumo", "historial", "vivo", "ajustes"];
 function currentView() { const v = location.hash.slice(1).split("/")[0]; return VIEWS.includes(v) ? v : "tareas"; }
@@ -1734,7 +1934,9 @@ function showSub() {
 }
 function showView() {
   const view = currentView();
+  if (view !== "tareas") rememberCompFocus();
   for (const name of VIEWS) $("view-" + name).hidden = name !== view;
+  if (view !== "tareas") reconciliar();
   document.querySelectorAll(".tabs a").forEach(a => a.setAttribute("aria-current", a.dataset.view === view ? "page" : "false"));
   if (view === "tareas") loadTasks();
   if (view === "consumo") loadUsage();
@@ -2024,7 +2226,8 @@ function renderTaskCalendar(tasks, ended, stepsOf, finished, nowTs) {
     if (undated.length) group("Sin fecha", undated);
   }
 }
-function renderTasks(data) {
+// Regla de la lista para los estados (y de «No se ve con el filtro actual.»): raíces, pasos y emparejador (RF-33).
+function stateMatcher(data) {
   const nowTs = data.now;
   const pending = data.pending || [];
   const ids = new Set(pending.map(t => t.id));
@@ -2045,6 +2248,21 @@ function renderTasks(data) {
   };
   // Una tarea entra en un estado si ella o alguno de sus pasos pendientes lo cumple.
   const rootsIn = state => roots.filter(r => [r, ...stepsOf(r.id).filter(s => s.status === "pending")].some(MATCH[state]));
+  return { nowTs, pending, roots, finished, finishedRoots, stepsOf, rootsIn };
+}
+// ¿Alguna de las tareas nuevas («created») queda fuera de la lista con ese estado y ese chip? (RF-33)
+function hiddenByFilter(data, createdIds, state, chip) {
+  const { pending, roots, finishedRoots, stepsOf, rootsIn } = stateMatcher(data);
+  const shown = new Set((state === "terminadas" ? finishedRoots : rootsIn(state)).filter(t => chip === "todas" || t.category === chip).map(t => t.id));
+  return (createdIds || []).some(id => {
+    const task = pending.find(t => t.id === id);
+    if (!task) return false;  // Ya no está pendiente (por ejemplo, terminó): no cuenta como oculta.
+    const root = roots.find(r => r.id === id || r.id === task.parent_id);
+    return !root || !shown.has(root.id);
+  });
+}
+function renderTasks(data) {
+  const { nowTs, pending, roots, finished, finishedRoots, stepsOf, rootsIn } = stateMatcher(data);
   $("s-pending").textContent = roots.length;
   const steps = pending.length - roots.length;
   $("s-pending-label").textContent = steps ? "Pendientes · " + steps + (steps === 1 ? " paso" : " pasos") : "Pendientes";
@@ -2075,10 +2293,12 @@ function renderTasks(data) {
   chip("todas", "Todas", shown.length);
   categories.filter(c => counts[c]).forEach(c => chip(c, c.charAt(0).toUpperCase() + c.slice(1), counts[c]));
 
+  rememberCompFocus();  // Antes de vaciar la lista: el campo abierto se vuelve a colocar al final (RF-10).
   const groups = $("groups"); groups.replaceChildren();
   document.querySelectorAll("#task-mode button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === taskMode)));
   if (taskMode === "calendario") {
     renderTaskCalendar(shown.filter(t => filter === "todas" || t.category === filter), ended, stepsOf, finished, nowTs);
+    reconciliar();
     return;
   }
   const visible = categories.filter(c => counts[c] && (filter === "todas" || filter === c));
@@ -2090,24 +2310,41 @@ function renderTasks(data) {
   for (const c of visible) {
     const card = text("div", "card group", "");
     const closed = collapsed.has(c);
-    const head = text("button", "group-head", "");
-    head.type = "button";
-    head.setAttribute("aria-expanded", String(!closed));
-    head.setAttribute("aria-label", (closed ? "Mostrar" : "Minimizar") + " las tareas de " + c);
-    head.onclick = () => {
+    const head = text("div", "group-head split", "");
+    const toggle = text("button", "group-toggle", "");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", String(!closed));
+    toggle.setAttribute("aria-label", (closed ? "Mostrar" : "Minimizar") + " las tareas de " + c);
+    toggle.onclick = () => {
       if (collapsed.has(c)) collapsed.delete(c); else collapsed.add(c);
       try { localStorage.setItem("hermes-collapsed", JSON.stringify([...collapsed])); } catch {}
       renderTasks(lastTasks);
     };
     const dot = text("span", "dot", ""); dot.style.setProperty("--cat", catColor(c));
-    head.append(dot, text("span", "name", c), text("em", "", counts[c] + (counts[c] === 1 ? " tarea" : " tareas")), text("span", "chev", ""));
+    toggle.append(dot, text("span", "name", c), text("em", "", counts[c] + (counts[c] === 1 ? " tarea" : " tareas")), text("span", "chev", ""));
+    head.append(toggle);
+    // El «+» solo en categorías configuradas y fuera de «Terminadas» (RF-1, RF-3, RF-25); abre su campo (RF-4).
+    const hasAdd = !ended && (data.categories || []).includes(c);
+    const holdsComp = hasAdd && !!comp && comp.cat === c;
+    if (hasAdd) {
+      const add = text("button", "icon-btn group-add", "");
+      add.type = "button";
+      add.setAttribute("aria-label", "Agregar tarea en " + c);
+      add.setAttribute("aria-expanded", String(holdsComp));
+      add.dataset.focus = "add:" + c;
+      add.appendChild($("add-icon").content.firstElementChild.cloneNode(true));
+      add.onclick = () => toggleComp(c, add);
+      head.append(add);
+    }
     card.append(head);
+    if (holdsComp) card.append(comp.form);  // El mismo nodo: conserva lo escrito (RF-10).
     if (closed) { card.classList.add("closed"); groups.append(card); continue; }
     const rows = shown.filter(t => t.category === c);
     if (ended) rows.forEach(t => card.append(finishedRow(t, finished.filter(s => s.parent_id === t.id).sort((a, b) => a.id - b.id))));
     else rows.sort(sortTasks).forEach(t => card.append(taskRow(t, stepsOf(t.id), nowTs)));
     groups.append(card);
   }
+  reconciliar();
 }
 document.querySelectorAll("#task-mode button").forEach(button => {
   button.addEventListener("click", () => {
@@ -2578,18 +2815,9 @@ $("talk-btn").addEventListener("click", () => {
   else if (state === "hablando") talkSilence();
 });
 $("talk-close").addEventListener("click", () => { $("talk-panel").hidden = true; });
-$("say-form").addEventListener("submit", async event => {
+$("say-form").addEventListener("submit", event => {
   event.preventDefault();
-  const order = $("say-input").value.trim();
-  if (!order) return;
-  $("say-send").disabled = true;
-  try {
-    const data = await send("/tasks", { action: "say", text: order });
-    $("say-input").value = "";
-    talkShow("", data.message);
-    loadTasks(true);
-  } catch (e) { talkShow("", e.message, true); }
-  $("say-send").disabled = false;
+  sendOrder(null, $("say-input"));
 });
 /* ---------- Apuntes ---------- */
 const AP_MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];

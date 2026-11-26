@@ -41,6 +41,22 @@ ACCESIBLES: set[str] = {
     "Cargando el estado de la voz",  # T20: anuncio de carga de En vivo, solo para lectores de pantalla (RF-47).
 }
 
+# Spec 002 (RNF-3): textos visibles nuevos que permite el plan (apartado 5.7). Cada tarea añade los suyos;
+# el script compone la parte variable (la categoría) con `+`, así que aquí va el literal fijo.
+TEXTOS_SPEC_002: set[str] = {
+    "Agregar tarea en ",  # T4: etiqueta accesible del «+» de cada tarjeta («Agregar tarea en <categoría>»).
+    "Nueva tarea en ",  # T5: marcador y etiqueta accesible del campo de categoría («Nueva tarea en <categoría>…» y sin «…»).
+    "Enviar a ",  # T5: etiqueta accesible de «Enviar» del campo de categoría («Enviar a <categoría>»).
+    "En ",  # T6: prefijo del panel de respuesta de un envío desde una tarjeta («En <categoría>: »).
+    "Cerrar",  # T5: etiqueta accesible del botón ✕ del campo de categoría.
+    "Hermes está pensando…",  # T7: texto de espera, anuncio y etiqueta de la barra de carga.
+    "Sigue pensando…",  # T7: texto de espera y anuncio a los 20 s de un envío.
+    "Texto enviado: «",  # T8: línea del panel con el texto de un envío fallido («Texto enviado: «<texto>»»).
+    "La categoría <categoría> ya no existe; usa la caja de arriba.",  # T8: error de RF-32 del servidor, que la página reconoce con su categoría.
+    "Esa categoría ya no existe; usa la caja de arriba.",  # T8: el mismo error con la categoría vacía o nula.
+    "No se ve con el filtro actual.",  # T9: línea tras la respuesta cuando una tarea nueva no cumple el filtro (RF-33).
+}
+
 # Atributos del HTML cuyo texto se ve o se lee en voz alta.
 TEXT_ATTRS = ("aria-label", "placeholder", "title", "alt")
 # Llamadas del script cuyos argumentos de texto son selectores.
@@ -315,8 +331,15 @@ class CompareTests(unittest.TestCase):
 class PageReferenceTests(unittest.TestCase):
     def test_page_matches_reference(self):
         ref = json.loads(REFERENCE.read_text(encoding="utf-8"))
-        errors = comparar(ref, extraer(PAGE), PAGE, RENAMES, ACCESIBLES)
+        errors = comparar(ref, extraer(PAGE), PAGE, RENAMES, ACCESIBLES | TEXTOS_SPEC_002)
         self.assertEqual(errors, [], "\n".join(errors))
+
+    def test_spec_002_texts_are_in_the_page(self):
+        """Cada texto de TEXTOS_SPEC_002 sigue en la página (si se quita, se quita de la lista)."""
+        texts = set(extraer(PAGE)["textos"])
+        for value in sorted(TEXTOS_SPEC_002):
+            self.assertIn(value, texts)
+        self.assertFalse(TEXTOS_SPEC_002 & ACCESIBLES)
 
     def test_tables_are_consistent(self):
         ref = json.loads(REFERENCE.read_text(encoding="utf-8"))
