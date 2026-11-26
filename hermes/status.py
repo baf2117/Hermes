@@ -2294,10 +2294,18 @@ function renderTasks(data) {
   categories.filter(c => counts[c]).forEach(c => chip(c, c.charAt(0).toUpperCase() + c.slice(1), counts[c]));
 
   rememberCompFocus();  // Antes de vaciar la lista: el campo abierto se vuelve a colocar al final (RF-10).
+  const active = document.activeElement;  // Un control de la lista con foco (RF-17): se le devuelve tras repintar, por su data-focus.
+  const listKey = active && active.dataset && active.dataset.focus && $("groups").contains(active) ? active.dataset.focus : "";
+  const restoreListFocus = () => {
+    if (!listKey) return;
+    const again = [...document.querySelectorAll("#groups [data-focus]")].find(e => e.dataset.focus === listKey);
+    if (again) again.focus({ preventScroll: true });
+  };
   const groups = $("groups"); groups.replaceChildren();
   document.querySelectorAll("#task-mode button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === taskMode)));
   if (taskMode === "calendario") {
     renderTaskCalendar(shown.filter(t => filter === "todas" || t.category === filter), ended, stepsOf, finished, nowTs);
+    restoreListFocus();
     reconciliar();
     return;
   }
@@ -2344,6 +2352,7 @@ function renderTasks(data) {
     else rows.sort(sortTasks).forEach(t => card.append(taskRow(t, stepsOf(t.id), nowTs)));
     groups.append(card);
   }
+  restoreListFocus();
   reconciliar();
 }
 document.querySelectorAll("#task-mode button").forEach(button => {

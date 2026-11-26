@@ -80,13 +80,13 @@ Parte de `plan.md` (aprobado) y de `spec.md` (Estado: aprobada).
 
 ## Lote C — Verificación
 
-- [ ] **T10. Verificación completa de la interfaz (RNF-6) con la demo `--simular` a 375×812, 1280×800 y 800×900, en claro, en oscuro y con reducir movimiento, y corrección de lo que salga.** RF-1 a RF-5, RF-7 a RF-10, RF-12 a RF-23, RF-25 a RF-36, RNF-4, RNF-6
+- [x] **T10. Verificación completa de la interfaz (RNF-6) con la demo `--simular` a 375×812, 1280×800 y 800×900, en claro, en oscuro y con reducir movimiento, y corrección de lo que salga.** RF-1 a RF-5, RF-7 a RF-10, RF-12 a RF-23, RF-25 a RF-36, RNF-4, RNF-6
  - Depende de: T9, T3
  - Toca: hermes/status.py (compartido) (solo correcciones que salgan de la verificación), tests/test_page_texts.py
  - Paralelo: no
  - Hecho cuando: la lista de comprobaciones de 7.2 del plan pasa entera en los tres anchos y en los tres modos, con la consola y las peticiones fallidas sin errores y `medir.js` sin desbordes, sin zonas pulsables por debajo de RF-23 y sin contrastes por debajo de RF-21; si hubo correcciones, el comando de tests sigue en verde; los procesos de la demo quedan parados y sus carpetas borradas.
 
-- [ ] **T11. Comprobación final en la copia real de Hermes (http://127.0.0.1:47822) con datos temporales y reinicio.** RF-6, RF-24, RNF-2, RNF-7
+- [x] **T11. Comprobación final en la copia real de Hermes (http://127.0.0.1:47822) con datos temporales y reinicio.** RF-6, RF-24, RNF-2, RNF-7
  - Depende de: T10
  - Toca: ninguna ruta del repositorio (solo datos temporales de la copia real, que se borran)
  - Paralelo: no
