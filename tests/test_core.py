@@ -1,3 +1,4 @@
+import dataclasses
 import os
 import sqlite3
 import tempfile
@@ -8,7 +9,7 @@ from pathlib import Path
 from hermes.assistant import Assistant
 from hermes.config import DEFAULT_CATEGORIES, Config
 from hermes.llm import LLMError
-from hermes.scheduler import Scheduler
+from hermes.scheduler import SUMMARY_KEY, Scheduler, summary_hour
 from hermes.store import Store
 from hermes.telegram import TelegramBot
 
@@ -233,6 +234,59 @@ class ReminderTests(Harness):
         self.assertEqual(len(self.sent), 1)
         self.assertIn("martes 10 nov", self.sent[0])
 
+    def test_summary_on_saves_its_hour(self):
+        self.store.kv_set("last_summary_date", "2026-11-09")
+        self.scheduler.tick()
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.store.kv_get("summary_last_time"), "07:30")
+        self.assertEqual(summary_hour(self.config, self.store), time(7, 30))
+
+    def test_summary_off_is_not_sent_even_late_but_is_marked(self):
+        self.scheduler.config = dataclasses.replace(self.config, summary_enabled=False)
+        self.store.kv_set("last_summary_date", "2026-11-09")
+        self.moment = datetime(2026, 11, 10, 7, 0, tzinfo=TZ)
+        self.scheduler.tick()
+        self.assertEqual(self.store.kv_get(SUMMARY_KEY), "2026-11-09")  # Antes de la hora: aún no.
+        self.moment = datetime(2026, 11, 10, 12, 0, tzinfo=TZ)  # Arranca tarde.
+        self.scheduler.tick()
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.store.kv_get(SUMMARY_KEY), "2026-11-10")
+
+    def test_summary_hour_when_off_is_the_last_one_or_0730(self):
+        off = dataclasses.replace(self.config, summary_enabled=False, summary_time=time(7, 30))
+        self.assertEqual(summary_hour(off, self.store), time(7, 30))  # Nunca hubo una.
+        self.store.kv_set("summary_last_time", "08:15")
+        self.assertEqual(summary_hour(off, self.store), time(8, 15))
+        on = dataclasses.replace(self.config, summary_time=time(6, 0))
+        self.assertEqual(summary_hour(on, self.store), time(6, 0))
+        self.store.kv_set("summary_last_time", "basura")
+        self.assertEqual(summary_hour(off, self.store), time(7, 30))
+
+    def test_summary_off_uses_the_last_hour_and_turning_on_again_uses_the_new_one(self):
+        on = dataclasses.replace(self.config, summary_time=time(8, 15))
+        self.scheduler.config = on
+        self.store.kv_set("last_summary_date", "2026-11-09")
+        self.moment = datetime(2026, 11, 10, 9, 0, tzinfo=TZ)
+        self.scheduler.tick()
+        self.assertEqual(self.store.kv_get("summary_last_time"), "08:15")
+        off = dataclasses.replace(on, summary_enabled=False, summary_time=time(7, 30))
+        self.scheduler.config = off
+        self.assertEqual(summary_hour(off, self.store), time(8, 15))
+        self.moment = datetime(2026, 11, 11, 8, 0, tzinfo=TZ)
+        self.scheduler.tick()
+        self.assertEqual(self.store.kv_get(SUMMARY_KEY), "2026-11-10")  # 08:00 < 08:15.
+        self.moment = datetime(2026, 11, 11, 8, 20, tzinfo=TZ)
+        self.scheduler.tick()
+        self.assertEqual(self.store.kv_get(SUMMARY_KEY), "2026-11-11")
+        self.assertEqual(len(self.sent), 1)  # Solo el de cuando estaba encendido.
+        self.scheduler.config = dataclasses.replace(on, summary_time=time(9, 30))
+        self.moment = datetime(2026, 11, 12, 9, 0, tzinfo=TZ)
+        self.scheduler.tick()
+        self.assertEqual(len(self.sent), 1)  # Encendido con 09:30: todavía no.
+        self.moment = datetime(2026, 11, 12, 9, 30, tzinfo=TZ)
+        self.scheduler.tick()
+        self.assertEqual(len(self.sent), 2)
+
     def test_summary_groups_overdue_today_and_urgent(self):
         self.say("x", title="Hoy", date="2026-11-10", time="18:00")
         self.say("x", title="Urgente", urgency="alta")
@@ -453,11 +507,106 @@ class RepeatTests(Harness):
     def test_command(self):
         self.say("x", title="Llamar", relative_minutes=60)
         task_id = self.store.pending_tasks()[0].id
+        reply = self.assistant.handle_text(f"/insistir {task_id} 30")
+        self.assertIn("🔔 cada 30 min", reply.text)
+        self.assertNotIn("🔁", reply.text)
+        self.assistant.handle_text(f"/insistir {task_id} 0")
+        self.assertIsNone(self.store.pending_tasks()[0].repeat_minutes)
+        self.assertEqual(
+            self.assistant.handle_text("/insistir").text,
+            "Uso: /insistir 3 30 (tarea 3, cada 30 minutos). Con 0 dejo de insistir.",
+        )
+
+    def test_repetir_is_an_alias_of_insistir(self):
+        self.say("x", title="Llamar", relative_minutes=60)
+        task_id = self.store.pending_tasks()[0].id
         reply = self.assistant.handle_text(f"/repetir {task_id} 30")
-        self.assertIn("🔁 cada 30 min", reply.text)
+        self.assertIn("🔔 cada 30 min", reply.text)
+        self.assertEqual(self.store.pending_tasks()[0].repeat_minutes, 30)
         self.assistant.handle_text(f"/repetir {task_id} 0")
         self.assertIsNone(self.store.pending_tasks()[0].repeat_minutes)
-        self.assertIn("Uso", self.assistant.handle_text("/repetir").text)
+        self.assertEqual(self.assistant.handle_text("/repetir").text, self.assistant.handle_text("/insistir").text)
+        self.assertEqual(
+            self.assistant.handle_text("/repetir 99 30").text, self.assistant.handle_text("/insistir 99 30").text
+        )
+
+    def test_help_shows_insistir_and_not_repetir(self):
+        from hermes.assistant import HELP_TEXT
+        self.assertIn(
+            "/insistir 3 30: te insisto con el aviso de la tarea 3 cada 30 min hasta que esté hecha (0 lo detiene)",
+            HELP_TEXT,
+        )
+        self.assertNotIn("/repetir", HELP_TEXT)
+        self.assertIn("/insistir", self.assistant.handle_text("/ayuda").text)
+
+    def test_insist_reminder_uses_bell_and_normal_one_keeps_alarm_clock(self):
+        task = self.create_repeating(30)
+        now = self.moment
+        again = self.assistant.reminder_text(task, now, repeated=True)
+        self.assertTrue(again.startswith("🔔 Sigue pendiente:"))
+        self.assertIn("Te insisto cada 30 min hasta que lo marques como hecho.", again)
+        normal = self.assistant.reminder_text(task, now)
+        self.assertTrue(normal.startswith("⏰"))
+        self.assertNotIn("🔔", normal)
+
+    def test_scheduler_insist_message_uses_bell(self):
+        self.create_repeating(30)
+        self.advance(minutes=5)
+        self.advance(minutes=30)
+        self.assertTrue(self.sent[0].startswith("⏰"))
+        self.assertTrue(self.sent[1].startswith("🔔 Sigue pendiente:"))
+        self.assertIn("Te insisto cada 30 min", self.sent[1])
+
+    def test_no_insist_text_says_repetir(self):
+        from hermes import spoken
+        from hermes.assistant import HELP_TEXT
+        task = self.create_repeating(30)
+        texts = [
+            HELP_TEXT,
+            self.assistant.reminder_text(task, self.moment, repeated=True),
+            self.assistant.handle_text("/insistir").text,
+            self.assistant.handle_text(f"/insistir {task.id} 45").text,
+            self.assistant.handle_text(f"/insistir {task.id} 0").text,
+            self.say("deja de insistir", name="chat").text,
+            spoken.created(task, self.moment),
+        ]
+        for text in texts:
+            for forbidden in ("repetir", "repito", "repite", "se repite", "🔁"):
+                self.assertNotIn(forbidden, text.lower().replace("/repetir", ""), text)
+
+    def test_stop_insisting_without_a_task_says_how(self):
+        reply = self.say("deja de insistir", name="chat")
+        self.assertEqual(reply.text, "No sé en qué tarea dejar de insistir. Usa /insistir con su número y 0.")
+
+    def test_insist_phrases_are_understood(self):
+        from hermes.assistant import repeat_in_text
+        self.assertEqual(repeat_in_text("repítemelo cada 30 min"), 30)
+        self.assertEqual(repeat_in_text("recuérdamelo cada hora hasta que lo haga"), 60)
+        self.assertEqual(repeat_in_text("insísteme cada 30 min"), 30)
+        for text in ("deja de repetir", "no me lo repitas", "deja de insistir"):
+            self.assertEqual(repeat_in_text(text), 0, text)
+
+    def test_insist_phrase_creates_and_stops(self):
+        self.say("recuérdame regar las plantas e insísteme cada 30 min", title="Regar las plantas")
+        task = self.store.pending_tasks()[0]
+        self.assertEqual(task.repeat_minutes, 30)
+        self.say("deja de insistir con lo de las plantas", name="chat")
+        self.assertIsNone(self.store.pending_tasks()[0].repeat_minutes)
+
+    def test_legacy_task_with_repeat_minutes_keeps_insisting_and_respects_quiet_hours(self):
+        # Tarea guardada antes de la spec: solo existe repeat_minutes (sin renombrar).
+        now = int(self.moment.timestamp())
+        task = self.store.add_task("Antigua", "casa", "media", now - 3600, "x", now - 7200, 30)
+        self.store.update_task(task.id, now - 3600, notified_at=now - 3600)
+        self.scheduler.tick()
+        self.assertEqual(len(self.sent), 1)
+        self.assertTrue(self.sent[0].startswith("🔔 Sigue pendiente:"))
+        # Con el horario de descanso (HERMES_REPEAT_QUIET) que cubre la hora, no insiste.
+        from dataclasses import replace
+        quiet = replace(self.config, repeat_quiet_start=time(10, 0), repeat_quiet_end=time(14, 0))
+        sched = Scheduler(self.store, self.assistant, quiet, self._send, now=lambda: self.moment + timedelta(hours=1))
+        sched.tick()
+        self.assertEqual(len(self.sent), 1)
 
     def test_existing_database_gets_the_new_column(self):
         with tempfile.TemporaryDirectory() as tmp:

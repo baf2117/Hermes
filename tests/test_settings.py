@@ -66,7 +66,7 @@ class ValidateTests(unittest.TestCase):
 
     def test_bad_values_are_rejected(self):
         for key, raw in (
-            ("HERMES_SUMMARY_TIME", "7:30"), ("HERMES_SUMMARY_TIME", ""), ("HERMES_SUMMARY_TIME", "25:00"),
+            ("HERMES_SUMMARY_TIME", "7:30"), ("HERMES_SUMMARY_TIME", "25:00"),
             ("HERMES_REPEAT_QUIET", "20:00"), ("HERMES_MAIL", "quizá"), ("HERMES_LLM_MODE", "claude-haiku-5-5"),
             ("HERMES_MAIL_POLL_SECONDS", "5"), ("HERMES_MAIL_POLL_SECONDS", "diez"), ("HERMES_CATEGORIES", ""),
             ("HERMES_VOICE", "robot"), ("HERMES_WEATHER", "200, 5"), ("HERMES_CLAUDE_MODEL", "modelo; rm -rf"),
@@ -123,6 +123,45 @@ class WriteEnvTests(HomeCase):
         )
         self.assertFalse((self.home / ".env.bak").exists())  # Sin copias: las claves no se duplican.
         self.assertFalse((self.home / ".env.tmp").exists())
+
+
+class SummaryOffTests(HomeCase):
+    """Spec 003, RF-60: el resumen de la mañana se puede apagar; «No insistir entre» conserva su clave."""
+
+    def test_summary_is_on_by_default_and_with_the_saved_value(self):
+        self.assertEqual((self.config.summary_enabled, self.config.summary_time), (True, time(7, 30)))  # HERMES_SUMMARY_TIME=07:30
+        self.env.write_text("", encoding="utf-8")
+        fresh = Config.load()
+        self.assertEqual((fresh.summary_enabled, fresh.summary_time), (True, time(7, 30)))
+
+    def test_empty_or_off_turns_it_off_and_keeps_the_default_hour(self):
+        for raw in ("", "off", "OFF", "no"):
+            self.env.write_text(f"HERMES_SUMMARY_TIME={raw}\n", encoding="utf-8")
+            fresh = Config.load()
+            self.assertFalse(fresh.summary_enabled, raw)
+            self.assertEqual(fresh.summary_time, time(7, 30), raw)
+
+    def test_setting_is_time_off_and_live(self):
+        setting = BY_KEY["HERMES_SUMMARY_TIME"]
+        self.assertEqual((setting.kind, setting.live, setting.help), ("time_off", True, "Vacío para apagarlo."))
+        self.assertEqual(validate(setting, ""), "off")
+        self.assertEqual(validate(setting, "06:45"), "06:45")
+
+    def test_turning_it_off_and_on_applies_without_restart(self):
+        self.assertEqual(self.change(HERMES_SUMMARY_TIME="")["message"], "Guardado y aplicado.")
+        self.assertFalse(self.config.summary_enabled)
+        self.assertEqual(self.config.summary_time, time(7, 30))
+        self.change(HERMES_SUMMARY_TIME="06:45")
+        self.assertEqual((self.config.summary_enabled, self.config.summary_time), (True, time(6, 45)))
+        self.assertFalse(self.editor.snapshot(False)["restart_needed"])
+
+    def test_no_insistir_entre_keeps_key_and_value(self):
+        setting = BY_KEY["HERMES_REPEAT_QUIET"]
+        self.assertEqual((setting.label, setting.help), ("No insistir entre", "Insistir descansa en este horario."))
+        self.assertEqual(setting.default, "20:00-10:30")
+        self.change(HERMES_REPEAT_QUIET="21:00 - 08:00")
+        self.assertIn("HERMES_REPEAT_QUIET=21:00-08:00", self.env.read_text(encoding="utf-8"))
+        self.assertEqual((self.config.repeat_quiet_start, self.config.repeat_quiet_end), (time(21, 0), time(8, 0)))
 
 
 class EditorTests(HomeCase):

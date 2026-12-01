@@ -91,16 +91,36 @@ class DateTests(V2Harness):
         self.assertEqual([fact for _, fact in self.store.list_facts()], ["La clave del wifi está en el cajón"])
 
 
+class InsistTests(V2Harness):
+    def test_task_saved_before_insist_rename_keeps_its_interval_and_quiet_hours(self):
+        now = int(datetime(2026, 11, 10, 22, 0, tzinfo=TZ).timestamp())
+        task = self.store.add_task("Antigua", "casa", "media", now - 7200, "x", now - 9000, 60)
+        self.store.update_task(task.id, now - 7200, notified_at=now - 7200)
+        self.at(2026, 11, 10, 22, 0)
+        self.assertEqual(self.sent, [])  # Horario de descanso de siempre (20:00 a 10:30).
+        self.at(2026, 11, 11, 10, 30)
+        self.assertEqual(len(self.sent), 1)
+        self.assertTrue(self.sent[0].startswith("🔔 Sigue pendiente: "))
+        self.assertIn("Te insisto cada hora", self.sent[0])
+        self.at(2026, 11, 11, 11, 29)
+        self.assertEqual(len(self.sent), 1)
+        self.at(2026, 11, 11, 11, 30)
+        self.assertEqual(len(self.sent), 2)
+
+
 class HabitTests(V2Harness):
     def test_daily_reminder_button_and_streak(self):
-        self.assertIn("a las 08:00", self.tell("Nuevo hábito: tomar agua a las 8"))
+        created = self.tell("Nuevo hábito: tomar agua a las 8")
+        self.assertIn("a las 08:00", created)
+        self.assertTrue(created.startswith("🌱 Hábito creado: tomar agua."), created)
+        self.assertNotIn("🔁", created)
         habit = self.store.habits()[0]
         self.assertEqual((habit["title"], habit["remind_at"]), ("Tomar agua", "08:00"))
         self.at(2026, 11, 11, 7, 59)
         self.assertEqual(self.sent, [])
         self.at(2026, 11, 11, 8, 0)
         self.at(2026, 11, 11, 8, 1)
-        self.assertEqual(self.sent, ["🔁 Hábito de hoy: Tomar agua."])
+        self.assertEqual(self.sent, ["🌱 Hábito de hoy: Tomar agua."])
         self.assertEqual(self.buttons[0], [[("✅ Hecho hoy", f"habit:{habit['id']}")]])
         self.assertIn("Racha: 1 día.", self.assistant.handle_button(f"habit:{habit['id']}").text)
         self.assertIn("Ya lo habías marcado", self.assistant.handle_button(f"habit:{habit['id']}").text)
@@ -109,7 +129,7 @@ class HabitTests(V2Harness):
         self.at(2026, 11, 12, 9, 0)  # Ya está marcado: hoy no se recuerda.
         self.assertEqual(len(self.sent), 1)
         self.at(2026, 11, 13, 9, 0)
-        self.assertEqual(self.sent[1], "🔁 Hábito de hoy: Tomar agua. Llevas 2 días seguidos.")
+        self.assertEqual(self.sent[1], "🌱 Hábito de hoy: Tomar agua. Llevas 2 días seguidos.")
 
     def test_listing_times_and_removal(self):
         self.tell("/habito leer 21:30")

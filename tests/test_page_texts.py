@@ -31,6 +31,19 @@ RENAMES: dict[str, str | None] = {
     "--soft": "--surface-soft",
     "--bar": "--surface-soft",
     "--shadow": "--shadow-float",  # Solo en elementos flotantes.
+    # Spec 003, T5 (plan 6.8): textos de Insistir retirados («repetir» pasa a «Insistir»).
+    "Repetir el aviso": "Insistir",
+    "No se repite": "No insistir",
+    "Cada 15 min": "Insistir cada 15 min",
+    "Cada 30 min": "Insistir cada 30 min",
+    "Cada hora": "Insistir cada hora",
+    "Cada 2 h": "Insistir cada 2 h",
+    "Cada 3 h": "Insistir cada 3 h",
+    "Cada 4 h": "Insistir cada 4 h",
+    "Cada 6 h": "Insistir cada 6 h",
+    "Cada 12 h": "Insistir cada 12 h",
+    "Una vez al día": "Insistir una vez al día",
+    "Cada ": "Insistir cada ",  # Opción de un intervalo poco común: «Insistir cada <N> min».
 }
 
 # Textos nuevos permitidos: solo para lectores de pantalla (`.sr-only` o `aria-*`), lista cerrada.
@@ -55,6 +68,15 @@ TEXTOS_SPEC_002: set[str] = {
     "La categoría <categoría> ya no existe; usa la caja de arriba.",  # T8: error de RF-32 del servidor, que la página reconoce con su categoría.
     "Esa categoría ya no existe; usa la caja de arriba.",  # T8: el mismo error con la categoría vacía o nula.
     "No se ve con el filtro actual.",  # T9: línea tras la respuesta cuando una tarea nueva no cumple el filtro (RF-33).
+}
+
+# Spec 003 (RNF-8): textos visibles nuevos de la página (plan 6.8). Cada tarea añade los suyos.
+TEXTOS_SPEC_003: set[str] = {
+    "Insistir",  # T5: etiqueta del selector de Insistir del editor.
+    "No insistir",  # T5: opción sin Insistir.
+    "Insistir cada 15 min", "Insistir cada 30 min", "Insistir cada hora", "Insistir cada 2 h", "Insistir cada 3 h",
+    "Insistir cada 4 h", "Insistir cada 6 h", "Insistir cada 12 h", "Insistir una vez al día",  # T5: opciones del selector.
+    "Insistir cada ",  # T5: opción de un intervalo poco común («Insistir cada <N> min»).
 }
 
 # Atributos del HTML cuyo texto se ve o se lee en voz alta.
@@ -331,7 +353,7 @@ class CompareTests(unittest.TestCase):
 class PageReferenceTests(unittest.TestCase):
     def test_page_matches_reference(self):
         ref = json.loads(REFERENCE.read_text(encoding="utf-8"))
-        errors = comparar(ref, extraer(PAGE), PAGE, RENAMES, ACCESIBLES | TEXTOS_SPEC_002)
+        errors = comparar(ref, extraer(PAGE), PAGE, RENAMES, ACCESIBLES | TEXTOS_SPEC_002 | TEXTOS_SPEC_003)
         self.assertEqual(errors, [], "\n".join(errors))
 
     def test_spec_002_texts_are_in_the_page(self):
@@ -340,6 +362,18 @@ class PageReferenceTests(unittest.TestCase):
         for value in sorted(TEXTOS_SPEC_002):
             self.assertIn(value, texts)
         self.assertFalse(TEXTOS_SPEC_002 & ACCESIBLES)
+
+    def test_spec_003_texts_are_in_the_page(self):
+        """Cada texto de TEXTOS_SPEC_003 sigue en la página y no se repite en las otras listas."""
+        texts = set(extraer(PAGE)["textos"])
+        for value in sorted(TEXTOS_SPEC_003):
+            self.assertIn(value, texts)
+        self.assertFalse(TEXTOS_SPEC_003 & (ACCESIBLES | TEXTOS_SPEC_002))
+
+    def test_insistir_uses_bell_and_not_repeat_icon(self):
+        """Insistir lleva 🔔 en la tarjeta y en Terminadas; 🔁 no se usa para Insistir (RF-2)."""
+        self.assertEqual(PAGE.count('"🔔 " + interval(t.repeat_minutes)'), 2)
+        self.assertNotIn("🔁", PAGE)
 
     def test_tables_are_consistent(self):
         ref = json.loads(REFERENCE.read_text(encoding="utf-8"))

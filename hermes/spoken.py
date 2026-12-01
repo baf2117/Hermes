@@ -84,7 +84,7 @@ def step_names(titles: Sequence[str]) -> str:
 def _extras(task: Task, steps: Sequence[str]) -> str:
     text = ""
     if task.repeat_minutes:
-        text += f" Te lo voy a repetir {spoken_interval(task.repeat_minutes)} hasta que lo hagas."
+        text += f" Te voy a insistir {spoken_interval(task.repeat_minutes)} hasta que lo hagas."
     if steps:
         text += f" Le puse un paso: {step_names(steps)}." if len(steps) == 1 else f" Le puse {len(steps)} pasos: {step_names(steps)}."
     if task.urgency == "alta":

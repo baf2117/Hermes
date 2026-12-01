@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from datetime import datetime
+from datetime import datetime, time
 from typing import Any, Callable
 
 from .assistant import Assistant, buttons_for, review_buttons
@@ -16,7 +16,19 @@ SUMMARY_KEY = "last_summary_date"
 EVENING_KEY = "last_evening_date"
 WEEKLY_KEY = "last_weekly_date"
 HABIT_KEY = "habit_reminded:"
+SUMMARY_TIME_KEY = "summary_last_time"  # Última hora del resumen mientras estuvo encendido (HH:MM).
+DEFAULT_SUMMARY = time(7, 30)
 SUNDAY = 6
+
+
+def summary_hour(config: Config, store: Store) -> time:
+    """Hora del resumen: la configurada si está encendido; apagado, la última que tuvo o las 07:30."""
+    if config.summary_enabled:
+        return config.summary_time
+    try:
+        return time.fromisoformat(store.kv_get(SUMMARY_TIME_KEY) or "")
+    except ValueError:
+        return DEFAULT_SUMMARY
 
 
 class Scheduler:
@@ -64,7 +76,7 @@ class Scheduler:
             try:
                 self.send(self.assistant.reminder_text(task, now, repeated=True), buttons_for(task))
             except Exception as exc:
-                log.warning("No se pudo repetir el recordatorio %s: %s", task.id, exc)
+                log.warning("No se pudo insistir con el recordatorio %s: %s", task.id, exc)
                 return
             self.store.update_task(task.id, int(now.timestamp()), notified_at=int(now.timestamp()))
 
@@ -112,7 +124,7 @@ class Scheduler:
                 continue
             streak = f" Llevas {run} {'día' if run == 1 else 'días'} seguidos." if run else ""
             try:
-                self.send(f"🔁 Hábito de hoy: {habit['title']}.{streak}", [[("✅ Hecho hoy", f"habit:{habit['id']}")]])
+                self.send(f"🌱 Hábito de hoy: {habit['title']}.{streak}", [[("✅ Hecho hoy", f"habit:{habit['id']}")]])
             except Exception as exc:
                 log.warning("No se pudo recordar el hábito %s: %s", habit["id"], exc)
                 return
@@ -150,14 +162,17 @@ class Scheduler:
     def _send_summary_if_needed(self) -> None:
         now = self._now()
         today = now.date().isoformat()
-        if now.time() < self.config.summary_time or self.store.kv_get(SUMMARY_KEY) == today:
+        if self.config.summary_enabled and self.store.kv_get(SUMMARY_TIME_KEY) != f"{self.config.summary_time:%H:%M}":
+            self.store.kv_set(SUMMARY_TIME_KEY, f"{self.config.summary_time:%H:%M}")
+        if now.time() < summary_hour(self.config, self.store) or self.store.kv_get(SUMMARY_KEY) == today:
             return
-        try:
-            self.send(self.assistant.build_summary(), [])
-        except Exception as exc:
-            log.warning("No se pudo enviar el resumen diario: %s", exc)
-            return
-        self.store.kv_set(SUMMARY_KEY, today)
+        if self.config.summary_enabled:
+            try:
+                self.send(self.assistant.build_summary(), [])
+            except Exception as exc:
+                log.warning("No se pudo enviar el resumen diario: %s", exc)
+                return
+        self.store.kv_set(SUMMARY_KEY, today)  # Apagado también: «ya pasó la hora» para Planear mi día y Correos (RF-69).
 
     def run_forever(self, stop: threading.Event, interval: float = 15.0) -> None:
         while not stop.is_set():

@@ -34,7 +34,7 @@ _WORD = re.compile(r"[a-záéíóúüñ]{3,20}")
 _CATEGORY = re.compile(r"[a-záéíóúüñ0-9 ]{2,20}")
 # Lo que estos ajustes cambian en la configuración viva, sin reiniciar.
 LIVE_FIELDS = (
-    "summary_time", "evening_time", "weekly_time", "default_task_time", "repeat_quiet_start", "repeat_quiet_end",
+    "summary_enabled", "summary_time", "evening_time", "weekly_time", "default_task_time", "repeat_quiet_start", "repeat_quiet_end",
     "categories", "voice", "category_colors",
     "receipts_enabled", "budget_enabled", "bills_enabled", "briefing_enabled", "day_plan_enabled", "work_start", "work_end",
     "followup_enabled", "followup_days", "search_enabled", "links_enabled",
@@ -66,11 +66,11 @@ class Setting:
 
 
 SETTINGS: tuple[Setting, ...] = (
-    Setting("HERMES_SUMMARY_TIME", "Resumen de la mañana", "time", "Resúmenes", "Hora del resumen diario.", "07:30", live=True),
+    Setting("HERMES_SUMMARY_TIME", "Resumen de la mañana", "time_off", "Resúmenes", "Vacío para apagarlo.", "07:30", live=True),
     Setting("HERMES_EVENING_TIME", "Cierre del día", "time_off", "Resúmenes", "Vacío para apagarlo.", "20:30", live=True),
     Setting("HERMES_WEEKLY_TIME", "Revisión de la semana", "time_off", "Resúmenes", "Los domingos. Vacío para apagarla.", "18:00", live=True),
     Setting("HERMES_DEFAULT_TASK_TIME", "Hora por defecto de una tarea", "time", "Tareas", "Para «recuérdame el viernes» sin hora.", "09:00", live=True),
-    Setting("HERMES_REPEAT_QUIET", "No repetir avisos entre", "range", "Tareas", "Los avisos que se repiten descansan en este horario.", "20:00-10:30", live=True),
+    Setting("HERMES_REPEAT_QUIET", "No insistir entre", "range", "Tareas", "Insistir descansa en este horario.", "20:00-10:30", live=True),
     Setting("HERMES_CATEGORIES", "Categorías", "list", "Tareas", "Las que puedes elegir para tus tareas. Toca el círculo de color para cambiarlo. Agrega o quita, y guarda.", "trabajo, negocios, casa, personal, salud, finanzas, reptiles", live=True),
     Setting("HERMES_CATEGORY_COLORS", "Colores de las categorías", "colors", "Tareas", "", "", live=True),
     Setting("HERMES_VOICE", "Voz de las respuestas", "voice", "Voz", "piper, kokoro o microsoft; opcionalmente con dos puntos y el nombre de la voz.", "piper", live=True),

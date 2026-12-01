@@ -1630,7 +1630,7 @@ dialog#rc-photo { width:min(560px, calc(100vw - 2 * var(--sp-4))); overflow:hidd
     <label class="field"><span>Título</span><input id="ed-title" maxlength="200" autocomplete="off"></label>
     <div class="row2">
       <label class="field"><span>Categoría</span><select id="ed-category"></select></label>
-      <label class="field"><span>Repetir el aviso</span><select id="ed-repeat"></select></label>
+      <label class="field"><span>Insistir</span><select id="ed-repeat"></select></label>
     </div>
     <fieldset class="field">
       <legend>Urgencia</legend>
@@ -2072,7 +2072,7 @@ function metaLine(t, nowTs, compact) {
   }
   if (t.urgency === "alta") meta.append(text("span", "tag alta", "Urgente"));
   else if (!compact && t.urgency === "baja") meta.append(text("span", "tag", "Baja"));
-  if (t.repeat_minutes) meta.append(text("span", "tag", "🔁 " + interval(t.repeat_minutes)));
+  if (t.repeat_minutes) meta.append(text("span", "tag", "🔔 " + interval(t.repeat_minutes)));
   return meta;
 }
 function tickButton(t) {
@@ -2155,7 +2155,7 @@ function finishedRow(t, steps) {
   info.append(text("span", "", "Urgencia " + t.urgency));
   info.append(text("span", "", t.due_at ? "Inicio " + stamp(t.due_at) : "Sin fecha de inicio"));
   if (t.deadline_at) info.append(text("span", "", "Vencía " + stamp(t.deadline_at)));
-  if (t.repeat_minutes) info.append(text("span", "tag", "🔁 " + interval(t.repeat_minutes)));
+  if (t.repeat_minutes) info.append(text("span", "tag", "🔔 " + interval(t.repeat_minutes)));
   main.append(meta, info);
   if (steps.length) {
     const list = text("ul", "steps", "");
@@ -2383,8 +2383,8 @@ async function loadTasks(force) {
 setInterval(() => { if (currentView() === "tareas") loadTasks(); }, 5000);
 
 /* ---------- Editor de tareas ---------- */
-const REPEATS = [[0, "No se repite"], [15, "Cada 15 min"], [30, "Cada 30 min"], [60, "Cada hora"], [120, "Cada 2 h"],
-  [180, "Cada 3 h"], [240, "Cada 4 h"], [360, "Cada 6 h"], [720, "Cada 12 h"], [1440, "Una vez al día"]];
+const REPEATS = [[0, "No insistir"], [15, "Insistir cada 15 min"], [30, "Insistir cada 30 min"], [60, "Insistir cada hora"], [120, "Insistir cada 2 h"],
+  [180, "Insistir cada 3 h"], [240, "Insistir cada 4 h"], [360, "Insistir cada 6 h"], [720, "Insistir cada 12 h"], [1440, "Insistir una vez al día"]];
 let editing = null;
 const capitalize = s => s.charAt(0).toUpperCase() + s.slice(1);
 const pad = n => String(n).padStart(2, "0");
@@ -2424,7 +2424,7 @@ function openEditor(id, from) {
   const categories = [...new Set([...(lastTasks.categories || []), t.category])];
   fillSelect($("ed-category"), categories.map(c => [c, capitalize(c)]), t.category);
   const repeats = REPEATS.slice();
-  if (t.repeat_minutes && !repeats.some(([m]) => m === t.repeat_minutes)) repeats.push([t.repeat_minutes, "Cada " + t.repeat_minutes + " min"]);
+  if (t.repeat_minutes && !repeats.some(([m]) => m === t.repeat_minutes)) repeats.push([t.repeat_minutes, "Insistir cada " + t.repeat_minutes + " min"]);
   fillSelect($("ed-repeat"), repeats, t.repeat_minutes || 0);
   document.querySelectorAll('input[name="ed-urgency"]').forEach(r => r.checked = r.value === t.urgency);
   $("ed-due").value = toLocalInput(t.due_at);

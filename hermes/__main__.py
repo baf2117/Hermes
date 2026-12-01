@@ -20,7 +20,7 @@ from .claude_cli import ClaudeCodeClient, ClaudeUnavailable, HybridLLM
 from .config import Config, hermes_home
 from .homevoice import HomeVoice, PiperSpeaker, WakeWordDetector, run_microphone_loop
 from .llm import LLMError, OllamaClient
-from .scheduler import Scheduler
+from .scheduler import Scheduler, summary_hour
 from .speakers import VOICE_KEY, SwitchableSpeaker
 from .gmail import DEFAULT_ACCOUNT, GmailAuthError, GmailClient, authorize, find_accounts, token_path, valid_account
 from . import __version__
@@ -373,7 +373,8 @@ def run(config: Config) -> int:
     status.set_action("receipts", receipts.apply)
     status.receipt_photo = receipts.photo
     # Pagos que se repiten: avisan antes de vencer y, al pagarse, quedan en Gastos.
-    bills = Bills(store, receipts, assistant._now, Reply, config.summary_time, config)
+    bills = Bills(store, receipts, assistant._now, Reply, config.summary_time, config,
+                  after=lambda: summary_hour(config, store))  # Con el resumen apagado, su última hora (RF-62).
     assistant.text_hooks.insert(0, bills.handle)  # «Pagué la luz» antes que cualquier otra lectura.
     assistant.command_hooks["/pagos"] = lambda _: bills.report()
     assistant.button_hooks.update(billpay=bills.pay, billsnooze=bills.snooze, billundo=bills.undo)

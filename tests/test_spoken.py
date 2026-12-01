@@ -66,7 +66,8 @@ class PhraseTests(unittest.TestCase):
                       spoken.created(task(deadline_at=ts(13, 18)), NOW))
         full = spoken.created(task(due=ts(11, 9), deadline_at=ts(13, 17), repeat_minutes=30, urgency="alta"), NOW, ["Empacar", "Contratar el camión", "Limpiar"])
         self.assertIn("mañana a las 9 de la mañana, y vence el viernes a las 5 de la tarde.", full)
-        self.assertIn("Te lo voy a repetir cada media hora hasta que lo hagas.", full)
+        self.assertIn("Te voy a insistir cada media hora hasta que lo hagas.", full)
+        self.assertNotIn("repetir", full)
         self.assertIn("Le puse 3 pasos: empacar, contratar el camión y limpiar.", full)
         self.assertIn("Quedó como urgente.", full)
 

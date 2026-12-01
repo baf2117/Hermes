@@ -6,7 +6,8 @@ from types import SimpleNamespace
 from hermes.assistant import Reply
 from hermes.dayplan import DayPlan
 from hermes.outside import Event
-from hermes.scheduler import SUMMARY_KEY
+from hermes.config import Config
+from hermes.scheduler import SUMMARY_KEY, Scheduler
 from hermes.store import Store
 
 TZ = timezone(timedelta(hours=-6))
@@ -85,6 +86,21 @@ class DayPlanTests(unittest.TestCase):
         self.plan.tick(self.now + timedelta(minutes=5))
         self.assertEqual(len(self.sent), 1)
         self.assertTrue(self.sent[0][0].startswith("🗓 Te propongo"))
+
+    def test_sent_with_the_summary_off(self):
+        """RF-69: apagado el resumen, el scheduler marca el día y Planear mi día sale igual."""
+        config = Config(telegram_token="x", allowed_chat_id=1, ollama_url="", ollama_model="", db_path=":memory:",
+                        log_path="", summary_time=time(7, 30), summary_enabled=False, default_task_time=time(9, 0),
+                        categories=("trabajo",), evening_time=None, weekly_time=None)
+        sent = []
+        assistant = SimpleNamespace(extras=SimpleNamespace(quiet_until=lambda now: None, habit_status=lambda day: []))
+        scheduler = Scheduler(self.store, assistant, config, lambda text, buttons: sent.append(text), now=lambda: self.now)
+        self.plan.tick(self.now)
+        self.assertEqual(self.sent, [])
+        scheduler._send_summary_if_needed()
+        self.assertEqual(sent, [])  # El resumen no sale...
+        self.plan.tick(self.now)
+        self.assertEqual(len(self.sent), 1)  # ...pero el plan sí.
 
     def test_nothing_to_plan_or_no_room(self):
         self.store = Store(":memory:")

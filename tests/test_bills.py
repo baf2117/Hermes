@@ -85,6 +85,16 @@ class BillsTests(unittest.TestCase):
         self.bills.send = None
         self.bills.tick(datetime(2026, 11, 16, 10, 0, tzinfo=TZ))
 
+    def test_reminders_follow_the_injected_effective_hour(self):
+        self.add(next_due="2026-11-16")
+        hour = [time(10, 30)]
+        self.bills.after = lambda: hour[0]
+        self.bills.tick(datetime(2026, 11, 16, 10, 0, tzinfo=TZ))
+        self.assertEqual(self.sent, [])
+        hour[0] = time(9, 45)  # Con el resumen apagado, la última hora configurada.
+        self.bills.tick(datetime(2026, 11, 16, 10, 0, tzinfo=TZ))
+        self.assertEqual(len(self.sent), 1)
+
     def test_snooze_reminds_tomorrow(self):
         luz = self.add(next_due="2026-11-30")
         self.assertEqual(self.bills.snooze(luz["id"]).text, "Te recuerdo Luz mañana.")

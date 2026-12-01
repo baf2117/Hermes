@@ -37,7 +37,7 @@ HELP_TEXT = (
     "/borrar 3: cancela la tarea 3\n"
     "/urgente 3: marca la tarea 3 como urgente\n"
     "/sub 3 empacar libros: agrega un paso a la tarea 3\n"
-    "/repetir 3 30: repite el aviso de la tarea 3 cada 30 min hasta que esté hecha (0 lo detiene)\n"
+    "/insistir 3 30: te insisto con el aviso de la tarea 3 cada 30 min hasta que esté hecha (0 lo detiene)\n"
     "/lista súper: muestra una lista; /lista súper: leche, pan agrega; /listas las enumera\n"
     "/habito tomar agua 08:00: crea un hábito diario; /habitos muestra tus rachas\n"
     "/espero que Juan mande el contrato: te pregunto en unos días si ya llegó\n"
@@ -261,7 +261,7 @@ class Assistant:
         return deadline if task.due_at is None else f"{self.format_due(task.due_at)} → {deadline}"
 
     def format_task(self, task: Task) -> str:
-        repeat = f" · 🔁 {format_interval(task.repeat_minutes)}" if task.repeat_minutes else ""
+        repeat = f" · 🔔 {format_interval(task.repeat_minutes)}" if task.repeat_minutes else ""
         return (
             f"{URGENCY_MARK[task.urgency]} #{task.id} {task.title}\n"
             f"     {task.category} · {self.format_when(task)}{repeat}"
@@ -270,10 +270,10 @@ class Assistant:
     def reminder_text(self, task: Task, now: datetime, repeated: bool = False) -> str:
         if task.kind == "waiting":
             return f"⏳ ¿Ya llegó? {task.title}.\nSi todavía no, te vuelvo a preguntar en 3 días."
-        prefix = "🔁 Sigue pendiente:" if repeated else "⏰"
+        prefix = "🔔 Sigue pendiente:" if repeated else "⏰"
         text = f"{prefix} {URGENCY_MARK[task.urgency]} {task.title}\n{task.category} · urgencia {task.urgency}"
         if repeated:
-            text += f"\nTe lo repito {format_interval(task.repeat_minutes)} hasta que lo marques como hecho."
+            text += f"\nTe insisto {format_interval(task.repeat_minutes)} hasta que lo marques como hecho."
         elif task.due_at is not None and now.timestamp() - task.due_at > 120:
             text += f"\nAtrasado: era para {self.format_due(task.due_at)}."
         if task.deadline_at is not None and task.deadline_at > now.timestamp():
@@ -763,7 +763,7 @@ class Assistant:
             # "Ya no me repitas X" no es cancelar X: el modelo los confundía.
             task = self._pending_by_id(data.get("task_id")) or self._task_named_in(text) or self._last_task()
             if task is None:
-                return Reply("No sé de qué tarea quitar la repetición. Usa /repetir con su número y 0.")
+                return Reply("No sé en qué tarea dejar de insistir. Usa /insistir con su número y 0.")
             return self._edit({"task_id": task.id, "repeat_minutes": 0}, reference)
         if intent == "create_task":
             return self._create(data, text, reference)
@@ -841,10 +841,10 @@ class Assistant:
             if self._pending_by_id(int(number)) is None:
                 return Reply("No identifiqué esa tarea. Revisa /tareas y dime el número.")
             return self._add_subtasks({"task_id": int(number), "subtasks": [step]}, text)
-        if command == "/repetir":
+        if command in ("/insistir", "/repetir"):  # «/repetir» queda como alias
             parts = argument.split()
             if len(parts) != 2 or not all(p.isdigit() for p in parts):
-                return Reply("Uso: /repetir 3 30 (tarea 3, cada 30 minutos). Con 0 deja de repetirse.")
+                return Reply("Uso: /insistir 3 30 (tarea 3, cada 30 minutos). Con 0 dejo de insistir.")
             if self._pending_by_id(int(parts[0])) is None:
                 return Reply("No identifiqué esa tarea. Revisa /tareas y dime el número.")
             return self._edit({"task_id": int(parts[0]), "repeat_minutes": int(parts[1])}, self._now())

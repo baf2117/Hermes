@@ -116,6 +116,7 @@ class Config:
     followup_days: int = 3  # Días sin respuesta para mencionar un correo.
     search_enabled: bool = True
     links_enabled: bool = True
+    summary_enabled: bool = True  # Resumen de la mañana; False lo apaga (summary_time conserva la hora).
 
     @classmethod
     def load(cls) -> "Config":
@@ -127,6 +128,13 @@ class Config:
 
         quiet_start, _, quiet_end = get("HERMES_REPEAT_QUIET", "20:00-10:30").partition("-")
         work_start, _, work_end = get("HERMES_WORK_HOURS", "08:00-18:00").partition("-")
+
+        # Sin la variable el resumen está encendido a las 07:30; vacía u «off» lo apaga y la hora queda la de siempre.
+        raw_summary = os.environ.get("HERMES_SUMMARY_TIME", file_values.get("HERMES_SUMMARY_TIME"))
+        summary_time = _optional_time(raw_summary if raw_summary is not None else "07:30")
+        summary_enabled = summary_time is not None
+        if summary_time is None:
+            summary_time = time(7, 30)
 
         def on(key: str) -> bool:
             return get(key, "on").lower() != "off"
@@ -145,7 +153,8 @@ class Config:
             ollama_model=get("OLLAMA_MODEL", "hermes"),
             db_path=Path(get("HERMES_DB", str(home / "data" / "hermes.db"))),
             log_path=Path(get("HERMES_LOG", str(home / "logs" / "hermes.log"))),
-            summary_time=_parse_time(get("HERMES_SUMMARY_TIME", "07:30")),
+            summary_enabled=summary_enabled,
+            summary_time=summary_time,
             default_task_time=_parse_time(get("HERMES_DEFAULT_TASK_TIME", "09:00")),
             categories=categories,
             whisper_model_dir=Path(get("HERMES_WHISPER_MODEL", str(home / "models" / "whisper-small"))),

@@ -344,7 +344,7 @@ class Extras:
         remind = f"{at[0]:02d}:{at[1]:02d}" if at else None
         self.store.add_habit(title[:1].upper() + title[1:], remind, int(self._now().timestamp()))
         when = f" Te lo recuerdo todos los días a las {remind}." if remind else " Sin recordatorio; márcalo cuando lo hagas."
-        return self.R(f"🔁 Hábito creado: {title}.{when}")
+        return self.R(f"🌱 Hábito creado: {title}.{when}")
 
     def _habit_done(self, habit: dict[str, Any], back: int = 0) -> Any:
         """Lo marca hoy, o `back` días atrás si se te olvidó marcarlo («ayer», «antier»)."""

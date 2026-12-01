@@ -63,10 +63,12 @@ class Bills:
         reply: Callable[..., Any],
         remind_after: time = time(9, 0),
         config: Any = None,
+        after: Callable[[], time] | None = None,
     ):
         self.store, self.receipts, self._now, self.R = store, receipts, now, reply
         self.config = config  # Sin configuración (pruebas), encendido.
         self.remind_after = remind_after  # Los avisos salen después del resumen de la mañana.
+        self.after = after  # Hora efectiva del resumen (RF-62); sin ella, la del ajuste.
         self.send: Callable[[str, list], None] | None = None
 
     @property
@@ -76,7 +78,7 @@ class Bills:
     # --- Avisos ---
 
     def tick(self, now: datetime) -> None:
-        after = getattr(self.config, "summary_time", self.remind_after)
+        after = self.after() if self.after else getattr(self.config, "summary_time", self.remind_after)
         if not self.enabled or self.send is None or now.time() < after:
             return
         today = now.date()

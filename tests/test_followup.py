@@ -1,12 +1,13 @@
 import json
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from types import SimpleNamespace
 
 from hermes.assistant import Reply
 from hermes.followup import MailFollowup
 from hermes.gmail import GmailError, ThreadMessage
-from hermes.scheduler import SUMMARY_KEY
+from hermes.config import Config
+from hermes.scheduler import SUMMARY_KEY, Scheduler
 from hermes.store import Store
 
 TZ = timezone(timedelta(hours=-6))
@@ -102,6 +103,21 @@ class FollowupTests(unittest.TestCase):
         self.store.kv_set(SUMMARY_KEY, later.date().isoformat())
         self.followup.tick(later)
         self.assertEqual(len(self.sent), 2)  # A la semana, si siguen igual, se vuelven a mencionar.
+
+    def test_sent_with_the_summary_off(self):
+        """RF-69: apagado el resumen, el scheduler marca el día y los correos pendientes salen igual."""
+        config = Config(telegram_token="x", allowed_chat_id=1, ollama_url="", ollama_model="", db_path=":memory:",
+                        log_path="", summary_time=time(7, 30), summary_enabled=False, default_task_time=time(9, 0),
+                        categories=("trabajo",), evening_time=None, weekly_time=None)
+        sent = []
+        assistant = SimpleNamespace(extras=SimpleNamespace(quiet_until=lambda now: None, habit_status=lambda day: []))
+        scheduler = Scheduler(self.store, assistant, config, lambda text, buttons: sent.append(text), now=lambda: NOW)
+        self.followup.tick(NOW)
+        self.assertEqual(self.sent, [])
+        scheduler._send_summary_if_needed()
+        self.assertEqual(sent, [])
+        self.followup.tick(NOW)
+        self.assertEqual(len(self.sent), 1)
 
     def test_errors_and_switch(self):
         def broken(after_ts):
