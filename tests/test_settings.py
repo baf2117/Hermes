@@ -164,6 +164,29 @@ class SummaryOffTests(HomeCase):
         self.assertEqual((self.config.repeat_quiet_start, self.config.repeat_quiet_end), (time(21, 0), time(8, 0)))
 
 
+class RecurringSwitchTests(HomeCase):
+    """Spec 003, RF-49: interruptor «Tareas recurrentes» en Funciones."""
+
+    def test_on_by_default(self):
+        self.assertTrue(self.config.recurring_enabled)
+        self.env.write_text("", encoding="utf-8")
+        self.assertTrue(Config.load().recurring_enabled)
+        self.env.write_text("HERMES_RECURRING=off\n", encoding="utf-8")
+        self.assertFalse(Config.load().recurring_enabled)
+
+    def test_setting_is_a_live_switch_in_funciones(self):
+        setting = BY_KEY["HERMES_RECURRING"]
+        self.assertEqual((setting.label, setting.kind, setting.group, setting.default, setting.live),
+                         ("Tareas recurrentes", "switch", "Funciones", "on", True))
+
+    def test_turning_it_off_and_on_applies_without_restart(self):
+        self.assertEqual(self.change(HERMES_RECURRING=False)["message"], "Guardado y aplicado.")
+        self.assertFalse(self.config.recurring_enabled)
+        self.change(HERMES_RECURRING=True)
+        self.assertTrue(self.config.recurring_enabled)
+        self.assertFalse(self.editor.snapshot(False)["restart_needed"])
+
+
 class EditorTests(HomeCase):
     def test_some_changes_apply_at_once(self):
         result = self.change(HERMES_SUMMARY_TIME="06:45", HERMES_EVENING_TIME="", HERMES_CATEGORIES="casa, trabajo")

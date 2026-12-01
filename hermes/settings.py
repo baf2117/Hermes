@@ -38,6 +38,7 @@ LIVE_FIELDS = (
     "categories", "voice", "category_colors",
     "receipts_enabled", "budget_enabled", "bills_enabled", "briefing_enabled", "day_plan_enabled", "work_start", "work_end",
     "followup_enabled", "followup_days", "search_enabled", "links_enabled",
+    "recurring_enabled",
 )
 
 
@@ -108,6 +109,8 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("HERMES_LINKS", "Enlaces para leer", "switch", "Funciones",
             "Mándale un enlace: lo resume el modelo local y lo guarda en Apuntes → Lecturas. Los domingos te recuerda lo pendiente.",
             "on", live=True),
+    Setting("HERMES_RECURRING", "Tareas recurrentes", "switch", "Funciones",
+            "Tareas que vuelven solas al tablero: cada 5 días, cada lunes, el 1 de cada mes.", "on", live=True),
     Setting("TELEGRAM_ALLOWED_CHAT_ID", "Chat de Telegram autorizado", "chat", "Acceso", "El único chat al que Hermes obedece.", "", local_only=True),
     Setting("TELEGRAM_BOT_TOKEN", "Token del bot de Telegram", "secret", "Acceso", "", "", local_only=True),
     Setting("HERMES_PUBLIC_HOST", "Dominio de la página", "host", "Acceso", "Por ejemplo baf.hola-hermes.com. Vacío apaga el acceso desde fuera.", "", local_only=True),

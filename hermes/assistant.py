@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextvars
+import dataclasses
 import json
 import logging
 import re
@@ -183,6 +184,7 @@ FALLBACK_FACTS = 8
 
 # Verdadero mientras se atiende una orden dicha en voz alta: el modelo redacta para ser escuchado.
 _SPOKEN = contextvars.ContextVar("hermes_spoken", default=False)
+_CHANNEL = contextvars.ContextVar("hermes_channel", default="telegram")
 
 def mail_tag(note: MailNote) -> str:
     """Marca de qué cuenta vino un correo cuando no es la personal: "[trabajo] "."""
@@ -198,6 +200,7 @@ class Reply:
     text: str
     buttons: list[list[tuple[str, str]]] = field(default_factory=list)
     spoken: str | None = None  # Cómo decirlo en voz alta; si falta, se lee `text`.
+    awaits_answer: bool = False  # Hizo una pregunta sin botones: la voz en casa escucha la respuesta.
 
 
 class DueProblem(Exception):
@@ -245,37 +248,57 @@ class Assistant:
         # Frases que atienden otras partes (p. ej. «¿cuánto gasté este mes?») y líneas extra del resumen de la mañana.
         self.text_hooks: list[Callable[[str, datetime], Reply | None]] = []
         self.summary_hooks: list[Callable[[date], list[str]]] = []
+        # Ganchos genéricos de otras partes (p. ej. las tareas recurrentes); vacíos, todo responde como siempre.
+        self.answer_hooks: list[Callable[[str, datetime], Reply | str | None]] = []
+        self.create_hooks: list[Callable[[dict[str, Any], str, datetime], Reply | None]] = []
+        self.cancel_guards: list[Callable[[Task], Reply | None]] = []
+        self.finish_hooks: list[Callable[[Task, str, datetime], None]] = []
+        self.edit_hooks: list[Callable[[Task, dict[str, Any]], Reply | None]] = []
+        self.task_mark: Callable[[Task], str] | None = None  # Marca extra de una tarea, p. ej. « · 🔁 cada 5 días».
+
+    @property
+    def channel(self) -> str:
+        """Por dónde llegó la orden que se atiende: telegram, page o home."""
+        return _CHANNEL.get()
 
     # --- Presentación ---
 
-    def format_due(self, due_at: int | None) -> str:
+    def format_due(self, due_at: int | None, all_day: bool = False) -> str:
         if due_at is None:
             return "sin fecha"
         moment = datetime.fromtimestamp(due_at, self._now().tzinfo)
+        if all_day:  # Una copia con solo el día no tiene hora.
+            days = (moment.date() - self._now().date()).days
+            if days in (0, 1):
+                return "Hoy" if days == 0 else "Mañana"
+            return f"{DAY_NAMES[moment.weekday()][:3]} {moment.day} {MONTHS[moment.month - 1]}"
         return f"{DAY_NAMES[moment.weekday()]} {moment.day} {MONTHS[moment.month - 1]}, {moment:%H:%M}"
 
     def format_when(self, task: Task) -> str:
         if task.deadline_at is None:
-            return self.format_due(task.due_at)
+            return self.format_due(task.due_at, bool(task.all_day))
         deadline = f"vence {self.format_due(task.deadline_at)}"
-        return deadline if task.due_at is None else f"{self.format_due(task.due_at)} → {deadline}"
+        return deadline if task.due_at is None else f"{self.format_due(task.due_at, bool(task.all_day))} → {deadline}"
+
+    def _mark(self, task: Task) -> str:
+        return self.task_mark(task) if self.task_mark else ""
 
     def format_task(self, task: Task) -> str:
         repeat = f" · 🔔 {format_interval(task.repeat_minutes)}" if task.repeat_minutes else ""
         return (
             f"{URGENCY_MARK[task.urgency]} #{task.id} {task.title}\n"
-            f"     {task.category} · {self.format_when(task)}{repeat}"
+            f"     {task.category} · {self.format_when(task)}{repeat}{self._mark(task)}"
         )
 
     def reminder_text(self, task: Task, now: datetime, repeated: bool = False) -> str:
         if task.kind == "waiting":
             return f"⏳ ¿Ya llegó? {task.title}.\nSi todavía no, te vuelvo a preguntar en 3 días."
         prefix = "🔔 Sigue pendiente:" if repeated else "⏰"
-        text = f"{prefix} {URGENCY_MARK[task.urgency]} {task.title}\n{task.category} · urgencia {task.urgency}"
+        text = f"{prefix} {URGENCY_MARK[task.urgency]} {task.title}\n{task.category} · urgencia {task.urgency}{self._mark(task)}"
         if repeated:
             text += f"\nTe insisto {format_interval(task.repeat_minutes)} hasta que lo marques como hecho."
-        elif task.due_at is not None and now.timestamp() - task.due_at > 120:
-            text += f"\nAtrasado: era para {self.format_due(task.due_at)}."
+        elif task.due_at is not None and now.timestamp() - (task.overdue_from if task.all_day else task.due_at) > 120:
+            text += f"\nAtrasado: era para {self.format_due(task.due_at, bool(task.all_day))}."
         if task.deadline_at is not None and task.deadline_at > now.timestamp():
             text += f"\nVence {self.format_due(task.deadline_at)}."
         return text
@@ -541,6 +564,9 @@ class Assistant:
     # --- Acciones ---
 
     def _create(self, data: dict[str, Any], source: str, reference: datetime) -> Reply:
+        for hook in self.create_hooks:
+            if (hooked := hook(data, source, reference)) is not None:
+                return hooked
         now_ts = int(self._now().timestamp())
         title = str(data.get("title") or source).strip()[:200]
         category = self._clean_category(data.get("category")) or "personal"
@@ -620,14 +646,33 @@ class Assistant:
             return Reply("No entendí qué quieres cambiar. Por ejemplo: «ponla para el lunes a las 10».")
         updated = self.store.update_task(task.id, int(self._now().timestamp()), **changes)
         self._remember_last(updated)  # type: ignore[arg-type]
-        return self._confirmation(updated, "Corregida:", spoken.edited(updated, self._now()))  # type: ignore[arg-type]
+        confirmation = self._confirmation(updated, "Corregida:", spoken.edited(updated, self._now()))  # type: ignore[arg-type]
+        for hook in self.edit_hooks:
+            if (asked := hook(updated, changes)) is not None:  # type: ignore[arg-type]
+                say = None if confirmation.spoken is None else f"{confirmation.spoken} {asked.spoken or asked.text}"
+                return Reply(
+                    f"{confirmation.text}\n\n{asked.text}", asked.buttons or confirmation.buttons, say, asked.awaits_answer
+                )
+        return confirmation
 
-    def _finish(self, task_id: Any, status: str) -> Reply:
+    def _closed(self, task: Task, status: str) -> None:
+        """Avisa a los ganchos de que una tarea principal se cerró."""
+        if task.parent_id is None and self.finish_hooks:
+            closed = self.store.get_task(task.id) or task
+            for hook in self.finish_hooks:
+                hook(closed, status, self._now())
+
+    def _finish(self, task_id: Any, status: str, guarded: bool = True) -> Reply:
         task = self._pending_by_id(task_id)
         if task is None:
             return Reply("No identifiqué esa tarea. Revisa /tareas y dime el número.")
+        if guarded and status == "cancelled" and task.parent_id is None:
+            for guard in self.cancel_guards:
+                if (asked := guard(task)) is not None:
+                    return asked
         now_ts = int(self._now().timestamp())
         self.store.set_status(task.id, status, now_ts)
+        self._closed(task, status)
         lines = [f"{'✅ Hecho' if status == 'done' else '🗑 Cancelada'}: {task.title}"]
         children = self.store.subtasks(task.id, "pending")
         for child in children:  # Terminar o cancelar la principal arrastra a sus subtareas.
@@ -639,6 +684,7 @@ class Assistant:
             if not self.store.subtasks(parent.id, "pending"):
                 if any(child.status == "done" for child in self.store.subtasks(parent.id)):
                     self.store.set_status(parent.id, "done", now_ts)
+                    self._closed(parent, "done")
                     lines.append(f"🎉 Con eso terminaste «{parent.title}».")
             else:
                 left = len(self.store.subtasks(parent.id, "pending"))
@@ -717,6 +763,7 @@ class Assistant:
         cancelled = [task for task_id in ids if (task := self._pending_by_id(task_id))]
         for task in cancelled:
             self.store.set_status(task.id, "cancelled", int(now.timestamp()))
+            self._closed(task, "cancelled")
         if not cancelled:
             return Reply("Esas tareas ya no estaban pendientes.")
         return Reply("🗑 Cancelada: " + cancelled[0].title if len(cancelled) == 1 else f"🗑 Cancelé {len(cancelled)} tareas.")
@@ -867,12 +914,19 @@ class Assistant:
 
     # --- Entradas ---
 
-    def handle_text(self, text: str, sent_at: datetime | None = None, spoken: bool = False) -> Reply:
-        """Con spoken=True la orden llegó por voz: la respuesta trae una versión para decir en voz alta."""
+    def handle_text(
+        self, text: str, sent_at: datetime | None = None, spoken: bool = False, channel: str = "telegram"
+    ) -> Reply:
+        """Con spoken=True la orden llegó por voz: la respuesta trae una versión para decir en voz alta.
+
+        `channel` dice por dónde llegó (telegram, page o home); los ganchos lo leen en `self.channel`.
+        """
         token = _SPOKEN.set(spoken)
+        channel_token = _CHANNEL.set(channel)
         try:
             return self._handle_text(text, sent_at)
         finally:
+            _CHANNEL.reset(channel_token)
             _SPOKEN.reset(token)
 
     def _handle_text(self, text: str, sent_at: datetime | None) -> Reply:
@@ -880,6 +934,15 @@ class Assistant:
         now = self._now()
         reference = min(sent_at, now) if sent_at else now
         now_ts = int(reference.timestamp())
+        note = ""
+        for hook in self.answer_hooks:
+            if (answered := hook(text, reference)) is not None:
+                if not isinstance(answered, str):
+                    self.store.log_message("user", text, now_ts)
+                    self.store.log_message("hermes", answered.text, int(self._now().timestamp()))
+                    return answered
+                note = answered  # No era la respuesta: se antepone esta nota a la orden normal.
+                break
         if text.startswith("/"):
             reply = self._command(text)
         elif (extra := self.extras.handle(text, reference)) is not None:
@@ -903,6 +966,8 @@ class Assistant:
                 reply = Reply(
                     f"El modelo no respondió, así que lo guardé tal cual para no perderlo (#{task.id}, sin fecha)."
                 )
+        if note:
+            reply = dataclasses.replace(reply, text=f"{note}\n\n{reply.text}")
         self.store.log_message("user", text, now_ts)
         self.store.log_message("hermes", reply.text, int(self._now().timestamp()))
         return reply

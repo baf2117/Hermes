@@ -6,7 +6,7 @@ import unittest
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
-from hermes.assistant import Assistant
+from hermes.assistant import Assistant, Reply
 from hermes.config import DEFAULT_CATEGORIES, Config
 from hermes.llm import LLMError
 from hermes.scheduler import SUMMARY_KEY, Scheduler, summary_hour
@@ -1020,3 +1020,160 @@ class TelegramTests(Harness):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HookTests(Harness):
+    """Ganchos genéricos del asistente (spec 003, T10). Sin ganchos todo responde como antes."""
+
+    def test_answer_hook_runs_before_commands_and_hooks(self):
+        calls = []
+        self.assistant.text_hooks.append(lambda text, ref: calls.append("texto"))
+        self.assistant.answer_hooks.append(lambda text, ref: Reply("era la respuesta"))
+        reply = self.assistant.handle_text("/tareas")
+        self.assertEqual(reply.text, "era la respuesta")
+        self.assertEqual(calls, [])
+
+    def test_answer_hook_string_is_prefixed_to_normal_reply(self):
+        self.assistant.answer_hooks.append(lambda text, ref: "No cancelé nada.")
+        reply = self.say("x", title="Pagar luz")
+        self.assertTrue(reply.text.startswith("No cancelé nada."))
+        self.assertIn("Pagar luz", reply.text)
+        self.assertEqual(self.store.pending_tasks()[0].title, "Pagar luz")
+
+    def test_answer_hook_none_changes_nothing(self):
+        self.assistant.answer_hooks.append(lambda text, ref: None)
+        reply = self.say("x", title="Pagar luz")
+        self.assertTrue(reply.text.startswith("Listo, la anoté"))
+
+    def test_create_hook_can_replace_creation(self):
+        seen = []
+
+        def hook(data, source, ref):
+            seen.append((data["title"], source))
+            return Reply("serie creada")
+
+        self.assistant.create_hooks.append(hook)
+        reply = self.say("cada martes pagar", title="Pagar")
+        self.assertEqual(reply.text, "serie creada")
+        self.assertEqual(seen, [("Pagar", "cada martes pagar")])
+        self.assertEqual(self.store.pending_tasks(), [])
+
+    def test_create_hook_none_creates_normally(self):
+        self.assistant.create_hooks.append(lambda data, source, ref: None)
+        self.say("x", title="Pagar")
+        self.assertEqual(len(self.store.pending_tasks()), 1)
+
+    def test_cancel_guard_stops_a_cancellation(self):
+        self.say("x", title="Pagar")
+        task = self.store.pending_tasks()[0]
+        self.assistant.cancel_guards.append(lambda t: Reply("¿Solo esta vez?", awaits_answer=True))
+        reply = self.assistant.handle_text(f"/borrar {task.id}")
+        self.assertEqual(reply.text, "¿Solo esta vez?")
+        self.assertTrue(reply.awaits_answer)
+        self.assertEqual(self.store.get_task(task.id).status, "pending")
+
+    def test_guarded_false_skips_the_guard(self):
+        self.say("x", title="Pagar")
+        task = self.store.pending_tasks()[0]
+        self.assistant.cancel_guards.append(lambda t: Reply("¿Solo esta vez?"))
+        self.assistant._finish(task.id, "cancelled", guarded=False)
+        self.assertEqual(self.store.get_task(task.id).status, "cancelled")
+
+    def test_cancel_guard_does_not_apply_to_done_or_steps(self):
+        self.say("x", title="Mudanza", subtasks=["Empacar"])
+        parent = next(t for t in self.store.pending_tasks() if t.title == "Mudanza")
+        step = self.store.subtasks(parent.id)[0]
+        self.assistant.cancel_guards.append(lambda t: Reply("pregunta"))
+        self.assertNotEqual(self.assistant.handle_text(f"/borrar {step.id}").text, "pregunta")
+        self.assertNotEqual(self.assistant.handle_text(f"/hecho {parent.id}").text, "pregunta")
+
+    def test_finish_hook_on_done_with_pending_steps(self):
+        closed = []
+        self.assistant.finish_hooks.append(lambda t, status, now: closed.append((t.title, status)))
+        self.say("x", title="Mudanza", subtasks=["Empacar"])
+        parent = next(t for t in self.store.pending_tasks() if t.title == "Mudanza")
+        self.assistant.handle_text(f"/hecho {parent.id}")
+        self.assertEqual(closed, [("Mudanza", "done")])
+
+    def test_finish_hook_on_last_step_completing_parent(self):
+        closed = []
+        self.assistant.finish_hooks.append(lambda t, status, now: closed.append((t.title, status)))
+        self.say("x", title="Mudanza", subtasks=["Empacar"])
+        parent = next(t for t in self.store.pending_tasks() if t.title == "Mudanza")
+        step = self.store.subtasks(parent.id)[0]
+        self.assistant.handle_text(f"/hecho {step.id}")
+        self.assertEqual(closed, [("Mudanza", "done")])
+
+    def test_finish_hook_not_called_for_a_step_alone(self):
+        closed = []
+        self.assistant.finish_hooks.append(lambda t, status, now: closed.append(t.title))
+        self.say("x", title="Mudanza", subtasks=["Empacar", "Flete"])
+        parent = next(t for t in self.store.pending_tasks() if t.title == "Mudanza")
+        self.assistant.handle_text(f"/hecho {self.store.subtasks(parent.id)[0].id}")
+        self.assertEqual(closed, [])
+
+    def test_finish_hook_when_cancelling_all_pending_steps_is_not_called(self):
+        closed = []
+        self.assistant.finish_hooks.append(lambda t, status, now: closed.append(t.title))
+        self.say("x", title="Mudanza", subtasks=["Empacar"])
+        parent = next(t for t in self.store.pending_tasks() if t.title == "Mudanza")
+        self.assistant.handle_text(f"/borrar {self.store.subtasks(parent.id)[0].id}")
+        self.assertEqual(closed, [])
+
+    def test_finish_hook_on_bulk_cancel(self):
+        closed = []
+        self.assistant.finish_hooks.append(lambda t, status, now: closed.append((t.title, status)))
+        self.say("x", title="Pagar")
+        self.assistant._request_bulk_cancel(self.moment)
+        self.assistant.handle_button("bulk:yes")
+        self.assertEqual(closed, [("Pagar", "cancelled")])
+
+    def test_edit_hook_receives_changes_after_saving(self):
+        seen = []
+
+        def hook(task, changes):
+            seen.append((self.store.get_task(task.id).title, dict(changes)))
+            return Reply("¿Solo esta vez o también las próximas?", [[("Solo esta vez", "redit1:1")]], awaits_answer=True)
+
+        self.assistant.edit_hooks.append(hook)
+        self.say("x", title="Pagar")
+        reply = self.say("cámbiala", name="edit_task", title="Pagar luz")
+        self.assertEqual(seen, [("Pagar luz", {"title": "Pagar luz"})])
+        self.assertIn("Corregida", reply.text)
+        self.assertIn("¿Solo esta vez o también las próximas?", reply.text)
+        self.assertTrue(reply.awaits_answer)
+        self.assertIn(("Solo esta vez", "redit1:1"), reply.buttons[0])
+
+    def test_task_mark_in_task_and_reminder_text(self):
+        self.say("x", title="Pagar", date="2026-11-13", time="15:00")
+        task = self.store.pending_tasks()[0]
+        before = self.assistant.format_task(task)
+        self.assistant.task_mark = lambda t: " · 🔁 cada 5 días"
+        self.assertEqual(self.assistant.format_task(task), before + " · 🔁 cada 5 días")
+        self.assertIn("urgencia media · 🔁 cada 5 días", self.assistant.reminder_text(task, self.moment))
+
+    def test_channel_defaults_to_telegram_and_hook_sees_it(self):
+        seen = []
+        self.assistant.answer_hooks.append(lambda text, ref: seen.append(self.assistant.channel))
+        self.assistant.handle_text("/ayuda")
+        self.assistant.handle_text("/ayuda", channel="home")
+        self.assistant.handle_text("/ayuda", spoken=True, channel="page")
+        self.assertEqual(seen, ["telegram", "home", "page"])
+        self.assertEqual(self.assistant.channel, "telegram")
+
+    def test_reply_awaits_answer_defaults_to_false(self):
+        self.assertFalse(Reply("x").awaits_answer)
+
+    def test_all_day_task_shows_only_the_day(self):
+        day = lambda d: int(datetime(2026, 11, d, 0, 0, tzinfo=TZ).timestamp())
+        self.say("x", title="Pagar")
+        task = self.store.pending_tasks()[0]
+        for due, text in ((10, "Hoy"), (11, "Mañana"), (12, "jue 12 nov")):
+            task = self.store.update_task(task.id, 0, due_at=day(due), all_day=1)
+            self.assertEqual(self.assistant.format_when(task), text)
+            self.assertNotIn(":", self.assistant.format_task(task))
+
+    def test_normal_task_with_hour_is_unchanged(self):
+        self.say("x", title="Pagar", date="2026-11-13", time="15:00")
+        task = self.store.pending_tasks()[0]
+        self.assertEqual(self.assistant.format_when(task), "viernes 13 nov, 15:00")

@@ -116,6 +116,7 @@ class Config:
     followup_days: int = 3  # Días sin respuesta para mencionar un correo.
     search_enabled: bool = True
     links_enabled: bool = True
+    recurring_enabled: bool = True  # Tareas recurrentes (spec 003).
     summary_enabled: bool = True  # Resumen de la mañana; False lo apaga (summary_time conserva la hora).
 
     @classmethod
@@ -202,4 +203,5 @@ class Config:
             followup_days=min(30, max(1, int(get("HERMES_FOLLOWUP_DAYS", "3")))),
             search_enabled=on("HERMES_SEARCH"),
             links_enabled=on("HERMES_LINKS"),
+            recurring_enabled=on("HERMES_RECURRING"),
         )

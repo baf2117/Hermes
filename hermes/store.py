@@ -1,6 +1,7 @@
 """Persistencia en SQLite: tareas, historial de mensajes y estado."""
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 import threading
@@ -157,6 +158,29 @@ CREATE TABLE IF NOT EXISTS habit_log (
     day TEXT NOT NULL,
     PRIMARY KEY (habit_id, day)
 );
+CREATE TABLE IF NOT EXISTS series (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL,
+    urgency TEXT NOT NULL CHECK (urgency IN ('baja', 'media', 'alta')),
+    steps TEXT NOT NULL DEFAULT '[]',
+    kind TEXT NOT NULL CHECK (kind IN ('days', 'weeks', 'weekdays', 'monthday')),
+    every INTEGER NOT NULL,
+    weekdays TEXT,
+    month_day INTEGER,
+    mode TEXT NOT NULL CHECK (mode IN ('completion', 'fixed')),
+    remind_at TEXT,
+    deadline_days INTEGER,
+    repeat_minutes INTEGER,
+    anchor TEXT NOT NULL,
+    next_on TEXT,
+    paused INTEGER NOT NULL DEFAULT 0,
+    last_copy_id INTEGER,
+    last_copy_on TEXT,
+    last_closed_on TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
     text, content='messages', content_rowid='id', tokenize='unicode61 remove_diacritics 2'
 );
@@ -180,8 +204,13 @@ END;
 
 EDITABLE_FIELDS = {
     "title", "category", "urgency", "due_at", "notified_at", "repeat_minutes", "deadline_at", "deadline_notified_at",
-    "deadline_warned",
+    "deadline_warned", "series_id", "all_day",
 }
+# Campos de una serie de tareas recurrentes (sin id ni fechas de registro); `steps` es una lista de títulos.
+SERIES_FIELDS = (
+    "title", "category", "urgency", "steps", "kind", "every", "weekdays", "month_day", "mode", "remind_at",
+    "deadline_days", "repeat_minutes", "anchor", "next_on", "paused", "last_copy_id", "last_copy_on", "last_closed_on",
+)
 DAY_SECONDS = 86400
 
 
@@ -244,11 +273,20 @@ class Task:
     deadline_warned: int = 0
     completed_at: int | None = None  # Cuándo se terminó o se canceló.
     deleted_at: int | None = None  # Borrada: sigue en la base, pero ya no aparece en ninguna parte.
+    series_id: int | None = None  # Serie recurrente de la que es copia; None si es normal o quedó desvinculada.
+    all_day: int = 0  # 1: copia con solo el día (due_at = 00:00 local de su fecha), sin hora de aviso.
 
     @property
     def overdue_from(self) -> int | None:
-        """Desde cuándo cuenta como vencida: el vencimiento si lo tiene; si no, el inicio."""
-        return self.deadline_at if self.deadline_at is not None else self.due_at
+        """Desde cuándo cuenta como vencida: el vencimiento si lo tiene; si no, el inicio.
+
+        Una copia con solo el día no vence hasta el final de su día.
+        """
+        if self.deadline_at is not None:
+            return self.deadline_at
+        if self.all_day and self.due_at is not None:
+            return self.due_at + DAY_SECONDS - 1
+        return self.due_at
 
 
 @dataclass(frozen=True)
@@ -310,6 +348,8 @@ class Store:
                 ("deadline_warned", "INTEGER NOT NULL DEFAULT 0"),
                 ("deleted_at", "INTEGER"),
                 ("deleted_from", "TEXT"),
+                ("series_id", "INTEGER"),
+                ("all_day", "INTEGER NOT NULL DEFAULT 0"),
             ):
                 if name not in columns:
                     self._conn.execute(f"ALTER TABLE tasks ADD COLUMN {name} {definition}")
@@ -344,6 +384,8 @@ class Store:
             deadline_warned=row["deadline_warned"],
             completed_at=row["completed_at"],
             deleted_at=row["deleted_at"],
+            series_id=row["series_id"],
+            all_day=row["all_day"],
         )
 
     @contextmanager
@@ -355,6 +397,12 @@ class Store:
             yield scope.ids
         finally:
             _NEW_TASKS.reset(token)
+
+    @staticmethod
+    def scope_category() -> str | None:
+        """Categoría que impone el ámbito `new_tasks` en curso, o None si no hay ámbito o no impone ninguna."""
+        scope = _NEW_TASKS.get()
+        return scope.category if scope is not None else None
 
     def add_task(
         self,
@@ -394,6 +442,8 @@ class Store:
         unknown = set(fields) - EDITABLE_FIELDS
         if unknown:
             raise ValueError(f"campos no editables: {sorted(unknown)}")
+        if "due_at" in fields and "all_day" not in fields:
+            fields["all_day"] = 0  # Una hora puesta a mano deja de ser «solo el día».
         if "deadline_at" in fields and "deadline_warned" not in fields:
             fields["deadline_warned"] = warn_stage(fields["deadline_at"], now)  # type: ignore[arg-type]
         if fields:
@@ -469,7 +519,7 @@ class Store:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM tasks WHERE status = 'pending' AND notified_at IS NULL"
-                " AND due_at IS NOT NULL AND due_at <= ? ORDER BY due_at, id",
+                " AND all_day = 0 AND due_at IS NOT NULL AND due_at <= ? ORDER BY due_at, id",
                 (now,),
             ).fetchall()
         return [self._task(r) for r in rows]
@@ -1120,6 +1170,60 @@ class Store:
     def delete_bill_payment(self, payment_id: int) -> bool:
         with self._lock, self._conn:
             return self._conn.execute("DELETE FROM bill_payments WHERE id = ?", (payment_id,)).rowcount > 0
+
+    # --- Series de tareas recurrentes ---
+
+    @staticmethod
+    def _series(row: sqlite3.Row) -> dict[str, Any]:
+        data = dict(row)
+        data["steps"] = json.loads(data["steps"])
+        return data
+
+    def add_series(self, now: int, **fields: Any) -> dict[str, Any]:
+        unknown = set(fields) - set(SERIES_FIELDS)
+        if unknown:
+            raise ValueError(f"campos de serie desconocidos: {sorted(unknown)}")
+        if "steps" in fields:
+            fields["steps"] = json.dumps(list(fields["steps"]), ensure_ascii=False)
+        columns = list(fields)
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                f"INSERT INTO series ({', '.join(columns)}, created_at, updated_at)"
+                f" VALUES ({', '.join('?' for _ in columns)}, ?, ?)",
+                (*(fields[name] for name in columns), now, now),
+            )
+            return self.get_series(int(cursor.lastrowid))  # type: ignore[return-value]
+
+    def get_series(self, series_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM series WHERE id = ?", (series_id,)).fetchone()
+        return self._series(row) if row else None
+
+    def series_list(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM series ORDER BY id").fetchall()
+        return [self._series(r) for r in rows]
+
+    def update_series(self, series_id: int, now: int, **fields: Any) -> dict[str, Any] | None:
+        unknown = set(fields) - set(SERIES_FIELDS)
+        if unknown:
+            raise ValueError(f"campos de serie no editables: {sorted(unknown)}")
+        if "steps" in fields:
+            fields["steps"] = json.dumps(list(fields["steps"]), ensure_ascii=False)
+        if fields:
+            assignments = ", ".join(f"{name} = ?" for name in fields)
+            with self._lock, self._conn:
+                self._conn.execute(
+                    f"UPDATE series SET {assignments}, updated_at = ? WHERE id = ?",
+                    (*fields.values(), now, series_id),
+                )
+        return self.get_series(series_id)
+
+    def delete_series(self, series_id: int) -> bool:
+        """Borra la serie y deja sus copias como tareas normales, sin vínculo (en una sola transacción)."""
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE tasks SET series_id = NULL WHERE series_id = ?", (series_id,))
+            return self._conn.execute("DELETE FROM series WHERE id = ?", (series_id,)).rowcount > 0
 
     def kv_get(self, key: str) -> str | None:
         with self._lock:
