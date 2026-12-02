@@ -520,7 +520,8 @@ class ParseTests(unittest.TestCase):
     def test_limits_rejected(self) -> None:
         for text in ("cada 400 días regar", "cada 0 días regar", "cada 60 semanas regar", "cada 13 meses pagar",
                      "el 35 de cada mes pagar", "el 0 de cada mes pagar", "cada 60 semanas los lunes sacar",
-                     "cada 2 años renovar"):
+                     "cada 2 años renovar", "cada 0 semanas los martes regar",
+                     "martes cada 0 semanas regar", "el 5 de cada 0 meses pagar"):
             result = rc.parse(text)
             self.assertIsInstance(result, rc.RuleProblem, text)
             self.assertIn("No creé nada", result.text)

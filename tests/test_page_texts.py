@@ -440,6 +440,11 @@ class PageReferenceTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r'<button[^>]*class="sf-day"[^>]*data-day="\d"[^>]*aria-pressed="false"', PAGE)), 7)
         self.assertIn("DT_DAYS[(Number(b.dataset.day) + 1) % 7]", PAGE)  # El nombre completo de cada día, para lectores de pantalla.
 
+    def test_series_form_starts_every_at_one_when_empty(self):
+        """«Nueva» y el cambio de tipo con «Cada N» vacío lo dejan en 1; al editar se mantiene el valor de la serie."""
+        self.assertIn('$("sf-every").value = series ? String(series.every) : "1";', PAGE)
+        self.assertIn('if (!$("sf-every").value.trim()) $("sf-every").value = "1";', PAGE)
+
     def test_series_form_sends_the_actions_and_shows_server_fields(self):
         """Crear, guardar y borrar van por `/tasks`; el `field` del servidor llega a la página y el foco vuelve al control (RF-53, RF-59)."""
         for fragment in ('"series_create"', '"series_update"', '"series_delete"', "openSeriesForm = ", '"aria-invalid"',

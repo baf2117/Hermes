@@ -386,6 +386,11 @@ def _scan_days(plain: str) -> tuple[tuple[int, ...], str]:
     return tuple(sorted(found)), rest
 
 
+def _one_if_none(count: int | None) -> int:
+    """1 solo si no se dijo número; un 0 explícito se queda en 0 y se rechaza por los límites."""
+    return 1 if count is None else count
+
+
 def _out_of_limits(kind: str, every: int, month_day: int | None) -> bool:
     low, high = LIMITS[kind]
     if not low <= every <= high:
@@ -403,16 +408,16 @@ def _find_periodicity(plain: str) -> tuple[str, int, tuple[int, ...], int | None
         return AskDays(match.span())
     match = _MONTH_A.search(plain)
     if match:
-        return "monthday", _number(match.group(2)) or 1, (), int(match.group(1)), match.span()
+        return "monthday", _one_if_none(_number(match.group(2))), (), int(match.group(1)), match.span()
     match = _MONTH_B.search(plain)
     if match:
-        return "monthday", _number(match.group(1)) or 1, (), int(match.group(2)), match.span()
+        return "monthday", _one_if_none(_number(match.group(1))), (), int(match.group(2)), match.span()
     match = _WEEKS_DAYS.search(plain)
     if match:
-        return "weekdays", _number(match.group(1)) or 1, _scan_days(match.group(2))[0], None, match.span()
+        return "weekdays", _one_if_none(_number(match.group(1))), _scan_days(match.group(2))[0], None, match.span()
     match = _DAYS_WEEKS.search(plain)
     if match:
-        return "weekdays", _number(match.group(2)) or 1, _scan_days(match.group(1))[0], None, match.span()
+        return "weekdays", _one_if_none(_number(match.group(2))), _scan_days(match.group(1))[0], None, match.span()
     match = _BY_HALF.search(plain)
     if match:
         return "weekdays", 2, (_day_index(match.group(1)),), None, match.span()

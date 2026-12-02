@@ -3064,7 +3064,7 @@ openSeriesForm = (series, from) => {
   fillSelect($("sf-repeat"), repeats, repeat);
   document.querySelectorAll('input[name="sf-urgency"]').forEach(r => { r.checked = r.value === (series ? series.urgency : "media"); });
   $("sf-kind").value = series ? series.kind : "days";
-  $("sf-every").value = series ? String(series.every) : "";
+  $("sf-every").value = series ? String(series.every) : "1";
   $("sf-month-day").value = series && series.month_day ? String(series.month_day) : "";
   sfDays().forEach(b => b.setAttribute("aria-label", DT_DAYS[(Number(b.dataset.day) + 1) % 7]));  // lunes = 0 aquí y 1 en DT_DAYS.
   sfDays().forEach(b => b.setAttribute("aria-pressed", String(!!series && series.weekdays.includes(Number(b.dataset.day)))));
@@ -3081,6 +3081,7 @@ $("sf-close").onclick = closeSeriesForm;
 $("series-form").addEventListener("click", e => { if (e.target === $("series-form")) closeSeriesForm(); });
 $("sf-kind").addEventListener("change", () => {
   ["kind", "weekdays", "month_day", "every", "mode"].forEach(sfClear);
+  if (!$("sf-every").value.trim()) $("sf-every").value = "1";
   sfSync();
 });
 $("sf-every").addEventListener("input", sfSync);
