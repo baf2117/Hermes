@@ -46,8 +46,14 @@ class Scheduler:
         self.send = send
         self._now = now or (lambda: datetime.now().astimezone())
         self.extra_ticks: list[Callable[[datetime], None]] = []  # Avisos de otras fuentes, como el calendario.
+        self.always_ticks: list[Callable[[datetime], None]] = []  # Trabajo sin mensajes: corre también con «No me molestes».
 
     def tick(self) -> None:
+        for always in self.always_ticks:  # Antes del corte: «No me molestes» no los detiene (RF-68).
+            try:
+                always(self._now())
+            except Exception:
+                log.exception("Error en una tarea programada que corre siempre")
         if self.assistant.extras.quiet_until(self._now()) is not None:
             return  # «No me molestes»: nada se pierde, todo sale cuando termine el silencio.
         self._send_due_reminders()

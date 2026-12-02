@@ -127,6 +127,7 @@ Datos conocidos del usuario, solo como referencia:
 
 Intenciones:
 - create_task: quiere que le recuerden o anotar algo. Da title corto sin la fecha, category y urgency.
+- create_task con periodicidad de días o más ("cada 5 días", "todos los días", "cada lunes y jueves", "el 1 de cada mes"): sigue siendo create_task. Da title corto SIN la periodicidad, time con la hora de aviso si la dijo, date null y repeat_minutes null.
 - create_task con subtasks: si la tarea tiene pasos o partes, pon cada paso corto en subtasks; si no, subtasks null.
 - add_subtasks: agrega pasos a una tarea que ya existe. Da su id en task_id y los pasos en subtasks.
 - edit_task: corrige o pospone una tarea, o le cambia la urgencia o la categoría. Llena SOLO lo que cambia. Si nombra una tarea de la lista, usa su id en task_id; si no, task_id null para la última.
@@ -140,10 +141,13 @@ Intenciones:
 Fechas: date en AAAA-MM-DD y time en HH:MM de 24 horas; null si el usuario no las dijo. Nunca inventes.
 Para "en 20 minutos" o "en 2 horas" usa relative_minutes y deja date y time en null.
 date y time son el inicio: cuándo avisarle o empezar. deadline_date y deadline_time son el vencimiento: solo si dice cuándo vence o el límite ("vence", "antes de", "fecha límite", "a más tardar", "tiene que estar", "entregar"). Si no habla de un límite, omítelos.
-repeat_minutes: solo si pide que le insistas o repitas el aviso cada cierto tiempo hasta hacerlo (cada media hora = 30, cada hora = 60, cada 2 horas = 120). Para dejar de repetir usa 0. Si no lo pide, null. "cada" no es "en": "en 30 minutos" es relative_minutes.
+repeat_minutes: solo si pide que le insistas con el aviso cada cierto tiempo hasta hacerlo, en minutos u horas (cada media hora = 30, cada hora = 60, cada 2 horas = 120). Para dejar de insistir usa 0. Una periodicidad de días, semanas o meses nunca va en repeat_minutes. Si no lo pide, null. "cada" no es "en": "en 30 minutos" es relative_minutes.
 
 Ejemplos:
 "recuérdame tomar la medicina a las 8 de la noche y repítemelo cada 30 minutos hasta que la tome" -> {{"intent":"create_task","title":"Tomar la medicina","date":null,"time":"20:00","relative_minutes":null,"category":"salud","urgency":"media","task_id":null,"repeat_minutes":30,"subtasks":null}}
+"cada 5 días regar las plantas" -> {{"intent":"create_task","title":"Regar las plantas","date":null,"time":null,"relative_minutes":null,"category":"casa","urgency":"media","task_id":null,"repeat_minutes":null,"subtasks":null}}
+"todos los lunes y jueves a las 9 sacar la basura" -> {{"intent":"create_task","title":"Sacar la basura","date":null,"time":"09:00","relative_minutes":null,"category":"casa","urgency":"media","task_id":null,"repeat_minutes":null,"subtasks":null}}
+"el 1 de cada mes revisar el extintor, con los pasos: ver el manómetro y anotar la fecha" -> {{"intent":"create_task","title":"Revisar el extintor","date":null,"time":null,"relative_minutes":null,"category":"casa","urgency":"media","task_id":null,"repeat_minutes":null,"subtasks":["Ver el manómetro","Anotar la fecha"]}}
 "recuérdame pagar la luz mañana a las 3 de la tarde" -> {{"intent":"create_task","title":"Pagar la luz","date":"{tomorrow}","time":"15:00","relative_minutes":null,"category":"finanzas","urgency":"media","task_id":null,"repeat_minutes":null,"subtasks":null}}
 "empiezo el informe mañana a las 9 y vence el {in_three_days_name} a las 5 de la tarde" -> {{"intent":"create_task","title":"Hacer el informe","date":"{tomorrow}","time":"09:00","relative_minutes":null,"category":"trabajo","urgency":"media","task_id":null,"repeat_minutes":null,"subtasks":null,"deadline_date":"{in_three_days}","deadline_time":"17:00"}}
 "tengo que entregar el proyecto a más tardar el {in_three_days_name}" -> {{"intent":"create_task","title":"Entregar el proyecto","date":null,"time":null,"relative_minutes":null,"category":"trabajo","urgency":"media","task_id":null,"repeat_minutes":null,"subtasks":null,"deadline_date":"{in_three_days}","deadline_time":null}}

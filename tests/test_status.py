@@ -4,6 +4,7 @@ import re
 import socket
 import unittest
 
+from hermes.recurrence import FormError
 from hermes.status import MAX_EVENTS, VoiceStatus, start_status_server, tasks_snapshot
 from hermes.store import Store
 
@@ -344,6 +345,18 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(snapshot["events"][0]["heard"], str(MAX_EVENTS + 4))
         self.assertEqual(snapshot["events"][0]["timings"]["total"], 1.3)
         self.assertEqual(snapshot["version"], MAX_EVENTS + 5)
+
+
+    def test_act_adds_the_field_of_a_form_error_and_only_then(self):
+        def fail(payload):
+            if payload.get("form"):
+                raise FormError("title", "Escribe el título de la serie.")
+            raise ValueError("Solicitud inválida.")
+
+        status = VoiceStatus()
+        status.set_action("tasks", fail)
+        self.assertEqual(status.act("tasks", {"form": True}), (400, {"error": "Escribe el título de la serie.", "field": "title"}))
+        self.assertEqual(status.act("tasks", {}), (400, {"error": "Solicitud inválida."}))
 
 
 if __name__ == "__main__":

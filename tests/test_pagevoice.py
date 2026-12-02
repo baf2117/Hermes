@@ -34,10 +34,15 @@ class Transcriber:
 class Assistant:
     def __init__(self):
         self.orders: list[tuple[str, bool]] = []
+        self.channels: list[str] = []
+        self.awaits = False
 
-    def handle_text(self, text, sent_at=None, spoken=False):
+    def handle_text(self, text, sent_at=None, spoken=False, channel="telegram"):
         self.orders.append((text, spoken))
-        return SimpleNamespace(text="Listo, la anoté:\n#7 Pagar la luz", spoken="Listo, pagar la luz.", buttons=[])
+        self.channels.append(channel)
+        return SimpleNamespace(
+            text="Listo, la anoté:\n#7 Pagar la luz", spoken="Listo, pagar la luz.", buttons=[], awaits_answer=self.awaits
+        )
 
 
 class PageVoiceTests(unittest.TestCase):
@@ -73,6 +78,15 @@ class PageVoiceTests(unittest.TestCase):
         self.assertEqual(self.transcriber.seen, [(b"grabacion", MAX_SECONDS)])
         event = self.status.snapshot()["events"][0]
         self.assertEqual((event["outcome"], event["heard"], event["reply"]), ("ok", result["heard"], "Listo, pagar la luz."))
+
+    def test_order_goes_through_the_page_channel_and_reports_no_question(self):
+        result = self.voice().handle(b"grabacion")
+        self.assertEqual(self.assistant.channels, ["page"])
+        self.assertIs(result["awaits"], False)
+
+    def test_question_without_buttons_is_reported(self):
+        self.assistant.awaits = True
+        self.assertIs(self.voice().handle(b"grabacion")["awaits"], True)
 
     def test_audio_is_never_kept(self):
         self.voice().handle(b"grabacion")

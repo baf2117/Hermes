@@ -4,11 +4,13 @@ import re
 import socket
 import threading
 import unittest
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
-from hermes.assistant import Assistant
+from hermes.assistant import Assistant, Reply
 from hermes.config import DEFAULT_CATEGORIES, Config
 from hermes.llm import LLMError
+from hermes.recurrence import FormError
+from hermes.recurring import Recurring
 from hermes.status import VoiceStatus, start_status_server
 from hermes.store import Store, scoped_category
 from hermes.taskedit import EditError, TaskEditor
@@ -446,6 +448,186 @@ class SayOverHttpTests(unittest.TestCase):
         self.assertEqual(self.model.calls, 0)
 
 
+class RecurringEditTests(unittest.TestCase):
+    """Spec 003, T15: copias de series en la página (RF-14, RF-29, RF-33, RF-38, RF-40, RF-59, RF-65, RF-67)."""
+
+    def setUp(self):
+        self.config = Config(
+            telegram_token="x", allowed_chat_id=1, ollama_url="", ollama_model="",
+            db_path=":memory:", log_path="", summary_time=time(7, 30),
+            default_task_time=time(9, 0), categories=DEFAULT_CATEGORIES,
+        )
+        self.store = Store(":memory:")
+        self.model = SimulatedModel()
+        self.assistant = Assistant(self.store, self.model, self.config, now=lambda: MOMENT)
+        self.recurring = Recurring(self.store, self.assistant, self.config, lambda: MOMENT, Reply)
+        self.assistant.cancel_guards.append(self.recurring.cancel_guard)
+        self.assistant.edit_hooks.append(self.recurring.edit_hook)
+        self.assistant.answer_hooks.append(self.recurring.answer_hook)
+        self.assistant.finish_hooks.append(self.recurring.on_closed)
+        self.editor = TaskEditor(self.assistant)
+        self.editor.recurring = self.recurring
+        self.editor.reopen_hooks.append(self.recurring.on_reopened)
+        self.series = self.store.add_series(
+            NOW, title="Regar", category="casa", urgency="media", steps=["Llenar"], kind="days", every=5,
+            weekdays=None, month_day=None, mode="completion", remind_at=None, deadline_days=None,
+            repeat_minutes=None, anchor="2026-11-10", next_on=None, paused=0,
+        )
+        self.copy = self.recurring.appear(self.store.get_series(self.series["id"]), date(2026, 11, 10), False)
+
+    def apply(self, **payload):
+        return self.editor.apply(payload)
+
+    def series_now(self):
+        return self.store.get_series(self.series["id"])
+
+    def test_say_reports_a_question_without_buttons_in_the_page_channel(self):
+        self.model.next = interpretation("cancel_task", task_id=self.copy.id)
+        result = self.apply(action="say", text="cancela regar")
+        self.assertEqual((result["message"], result["awaits"]), ("¿Solo esta vez o para siempre?", True))
+        self.assertEqual(json.loads(self.store.kv_get("recurring_question"))["channel"], "page")
+        self.assertEqual(self.store.get_task(self.copy.id).status, "pending")
+
+    def test_say_without_question_does_not_await(self):
+        self.model.next = interpretation("create_task", title="Comprar tóner", category="casa")
+        self.assertFalse(self.apply(action="say", text="comprar tóner")["awaits"])
+
+    def test_the_answer_from_the_page_is_attended_in_the_page_channel(self):
+        self.model.next = interpretation("cancel_task", task_id=self.copy.id)
+        self.apply(action="say", text="cancela regar")
+        result = self.apply(action="say", text="solo esta vez")
+        self.assertIn("Cancelada solo esta vez", result["message"])
+        self.assertEqual(self.store.get_task(self.copy.id).status, "cancelled")
+
+    def test_edit_forward_saves_in_the_copy_and_the_template(self):
+        self.apply(action="edit", id=self.copy.id, urgency="alta", title="Regar el patio", scope="forward")
+        task = self.store.get_task(self.copy.id)
+        self.assertEqual((task.urgency, task.title), ("alta", "Regar el patio"))
+        series = self.series_now()
+        self.assertEqual((series["urgency"], series["title"]), ("alta", "Regar el patio"))
+
+    def test_edit_once_saves_only_the_copy(self):
+        self.apply(action="edit", id=self.copy.id, urgency="alta", scope="once")
+        self.assertEqual(self.store.get_task(self.copy.id).urgency, "alta")
+        self.assertEqual(self.series_now()["urgency"], "media")
+
+    def test_edit_without_scope_on_a_live_copy_saves_nothing(self):
+        with self.assertRaises(EditError):
+            self.apply(action="edit", id=self.copy.id, urgency="alta")
+        self.assertEqual(self.store.get_task(self.copy.id).urgency, "media")
+
+    def test_edit_with_scope_on_a_copy_that_changed_is_rejected(self):
+        self.store.delete_series(self.series["id"])
+        for scope in ("once", "forward"):
+            with self.assertRaises(EditError) as raised:
+                self.apply(action="edit", id=self.copy.id, urgency="alta", scope=scope)
+            self.assertEqual(str(raised.exception), "Esa tarea ya cambió. Recarga la página.")
+        self.assertEqual(self.store.get_task(self.copy.id).urgency, "media")
+
+    def test_invalid_scope_is_rejected(self):
+        with self.assertRaises(EditError):
+            self.apply(action="edit", id=self.copy.id, urgency="alta", scope="siempre")
+
+    def test_dates_and_deadline_do_not_ask_for_scope(self):
+        due = NOW + 3 * 86400
+        self.apply(action="edit", id=self.copy.id, due_at=due, deadline_at=due + 3600)
+        task = self.store.get_task(self.copy.id)
+        self.assertEqual((task.due_at, task.deadline_at), (due, due + 3600))
+
+    def test_step_and_normal_task_edits_do_not_ask(self):
+        step = self.store.subtasks(self.copy.id, "pending")[0]
+        self.apply(action="edit", id=step.id, title="Llenar el balde")
+        normal = self.store.add_task("Suelta", "casa", "media", None, "x", NOW)
+        self.apply(action="edit", id=normal.id, urgency="alta")
+        self.assertEqual(self.store.get_task(normal.id).urgency, "alta")
+
+    def test_switch_off_does_not_ask(self):
+        object.__setattr__(self.config, "recurring_enabled", False)
+        self.apply(action="edit", id=self.copy.id, urgency="alta")
+        self.assertEqual(self.store.get_task(self.copy.id).urgency, "alta")
+
+    def test_due_day_keeps_all_day(self):
+        self.assertEqual(self.store.get_task(self.copy.id).all_day, 1)
+        self.apply(action="edit", id=self.copy.id, due_day="2026-11-12")
+        task = self.store.get_task(self.copy.id)
+        self.assertEqual((task.all_day, task.due_at), (1, int(datetime(2026, 11, 12, tzinfo=TZ).timestamp())))
+
+    def test_due_day_must_be_a_date_of_an_all_day_task(self):
+        for bad in ("12/11", 5, "2026-13-40", ""):
+            with self.assertRaises(EditError, msg=bad):
+                self.apply(action="edit", id=self.copy.id, due_day=bad)
+        normal = self.store.add_task("Suelta", "casa", "media", NOW, "x", NOW)
+        with self.assertRaises(EditError):
+            self.apply(action="edit", id=normal.id, due_day="2026-11-12")
+        self.assertEqual(self.store.get_task(self.copy.id).all_day, 1)
+
+    def test_delete_of_an_active_copy_is_rejected_and_a_normal_task_is_deleted(self):
+        with self.assertRaises(EditError) as raised:
+            self.apply(action="delete", id=self.copy.id)
+        self.assertEqual(str(raised.exception), "Esa tarea ya cambió. Recarga la página.")
+        self.assertIsNone(self.store.get_task(self.copy.id).deleted_at)
+        normal = self.store.add_task("Suelta", "casa", "media", None, "x", NOW)
+        self.apply(action="delete", id=normal.id)
+        self.assertIsNotNone(self.store.get_task(normal.id).deleted_at)
+
+    def test_delete_of_a_closed_copy_is_allowed(self):
+        self.assistant._finish(self.copy.id, "done")
+        self.apply(action="delete", id=self.copy.id)
+        self.assertIsNotNone(self.store.get_task(self.copy.id).deleted_at)
+
+    def test_reopen_calls_the_hooks_for_the_copy_and_for_its_step(self):
+        seen = []
+        self.editor.reopen_hooks.append(lambda task: seen.append(task.id))
+        self.assistant._finish(self.copy.id, "done")
+        self.apply(action="reopen", id=self.copy.id)
+        self.assertEqual(seen, [self.copy.id])
+        self.assertEqual(self.store.get_task(self.copy.id).status, "pending")
+        step = self.store.subtasks(self.copy.id)[0]
+        self.assistant._finish(step.id, "done")  # Su único paso: la copia se completa sola.
+        self.assertEqual(self.store.get_task(self.copy.id).status, "done")
+        seen.clear()
+        self.apply(action="reopen", id=step.id)
+        self.assertEqual(seen, [self.copy.id])
+
+    def test_reopen_of_a_normal_task_works_without_hooks(self):
+        normal = self.store.add_task("Suelta", "casa", "media", None, "x", NOW)
+        self.assistant._finish(normal.id, "done")
+        self.apply(action="reopen", id=normal.id)
+        self.assertEqual(self.store.get_task(normal.id).status, "pending")
+
+    def test_series_actions_go_to_recurring(self):
+        form = {"title": "Revisar el filtro", "category": "casa", "urgency": "alta", "steps": [], "kind": "days",
+                "every": 3, "mode": "completion", "remind_at": "", "deadline_days": "", "repeat_minutes": ""}
+        result = self.apply(action="series_create", **form)
+        self.assertTrue(result["ok"])
+        self.assertIn("Revisar el filtro", result["message"])
+        self.apply(action="series_pause", id=self.series["id"])
+        self.assertEqual(self.series_now()["paused"], 1)
+        self.apply(action="series_resume", id=self.series["id"])
+        self.assertEqual(self.series_now()["paused"], 0)
+        self.apply(action="copy_cancel", id=self.copy.id, scope="once")
+        self.assertEqual(self.store.get_task(self.copy.id).status, "cancelled")
+        self.apply(action="series_delete", id=self.series["id"])
+        self.assertIsNone(self.series_now())
+        self.assertEqual(self.apply(action="question_expired"), {"ok": True, "message": ""})
+
+    def test_form_error_keeps_its_field(self):
+        with self.assertRaises(FormError) as raised:
+            self.apply(action="series_create", title="", kind="days", every=1)
+        self.assertEqual(raised.exception.field, "title")
+
+    def test_copy_cancel_of_a_copy_that_changed_is_a_value_error(self):
+        self.assistant._finish(self.copy.id, "done")
+        with self.assertRaises(ValueError) as raised:
+            self.apply(action="copy_cancel", id=self.copy.id, scope="once")
+        self.assertEqual(str(raised.exception), "Esa tarea ya cambió. Recarga la página.")
+
+    def test_series_actions_without_recurring_are_rejected(self):
+        bare = TaskEditor(self.assistant)
+        with self.assertRaises(EditError):
+            bare.apply({"action": "series_pause", "id": 1})
+
+
 class EndpointTests(unittest.TestCase):
     def setUp(self):
         with socket.socket() as probe:
@@ -466,6 +648,8 @@ class EndpointTests(unittest.TestCase):
         self.calls.append(payload)
         if payload.get("action") == "mal":
             raise EditError("Dato inválido.")
+        if payload.get("action") == "formulario":
+            raise FormError("every", "Elige de 1 a 365.")
         if payload.get("action") == "roto":
             raise RuntimeError("interno")
         return {"ok": True, "message": "Listo"}
@@ -493,6 +677,19 @@ class EndpointTests(unittest.TestCase):
         response, body = self.post({"action": "mal"})
         self.assertEqual(response.status, 400)
         self.assertEqual(json.loads(body)["error"], "Dato inválido.")
+
+    def test_form_errors_carry_their_field(self):
+        response, body = self.post({"action": "formulario"})
+        self.assertEqual(response.status, 400)
+        self.assertEqual(json.loads(body), {"error": "Elige de 1 a 365.", "field": "every"})
+        response, body = self.post({"action": "mal"})
+        self.assertNotIn("field", json.loads(body))
+
+    def test_new_actions_without_token_are_forbidden(self):
+        for action in ("series_create", "series_update", "series_pause", "series_resume", "series_delete",
+                       "copy_cancel", "question_expired"):
+            self.assertEqual(self.post({"action": action, "id": 1}, **{"X-Hermes-Token": "x"})[0].status, 403, action)
+        self.assertEqual(self.calls, [])
 
     def test_internal_errors_are_hidden(self):
         with self.assertLogs("hermes.status", level="ERROR"):

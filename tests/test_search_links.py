@@ -62,6 +62,18 @@ class SearchTests(unittest.TestCase):
         self.assertIsNone(self.ask("qué sabes de Carlos"))
         self.assertIn("está apagada", self.everything.command("Carlos").text)
 
+    def test_mark_is_added_to_pending_and_finished_tasks(self):
+        marks = {"Mandar propuesta a Carlos": " · 🔁 cada 5 días", "Llamar a Carlos": " · 🔁"}
+        marked = Everything(self.store, self.config, lambda: NOW, Reply, mark=lambda task: marks.get(task.title, ""))
+        text = marked.command("Carlos").text
+        self.assertIn("• Mandar propuesta a Carlos · 🔁 cada 5 días", text)
+        self.assertIn("• Llamar a Carlos · 🔁 · hecha el 12 nov", text)
+        self.assertNotIn("🔁", marked.command("leche").text)
+        self.assertNotIn("🔁", Everything(self.store, self.config, lambda: NOW, Reply, mark=lambda task: "").command("Carlos").text)
+
+    def test_without_mark_nothing_changes(self):
+        self.assertNotIn("🔁", self.everything.command("Carlos").text)
+
 
 PAGE = """<html><head><title>Ignorado</title><meta property="og:title" content="Cómo cuidar un gecko"></head>
 <body><nav>Menú</nav><script>alert(1)</script><p>Los geckos necesitan calor.</p><p>Y agua &amp; comida.</p></body></html>"""

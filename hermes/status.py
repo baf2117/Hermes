@@ -128,7 +128,11 @@ class VoiceStatus:
         try:
             return 200, self._actions[name](payload)
         except ValueError as exc:  # Datos inválidos: el mensaje es para el usuario.
-            return 400, {"error": str(exc) or "Solicitud inválida."}
+            body = {"error": str(exc) or "Solicitud inválida."}
+            field = getattr(exc, "field", None)  # El formulario de la serie señala el campo con el problema.
+            if isinstance(field, str) and field:
+                body["field"] = field
+            return 400, body
         except Exception:
             log.exception("Falló la acción %s pedida desde la página", name)
             return 500, {"error": "Ocurrió un error. Revisa el registro de Hermes."}

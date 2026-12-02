@@ -49,9 +49,11 @@ def _iso_day(iso: str) -> str:
 
 class Everything:
     def __init__(self, store: Any, config: Any, now: Callable[[], datetime], reply: Callable[..., Any],
-                 agenda: Callable[[datetime], list[Any]] | None = None):
+                 agenda: Callable[[datetime], list[Any]] | None = None,
+                 mark: Callable[[Any], str] | None = None):
         self.store, self.config, self._now, self.R = store, config, now, reply
         self.agenda = agenda
+        self.mark = mark  # Marca de las tareas de una serie (« · 🔁 cada 5 días»); sin ella, todo igual que antes.
 
     @property
     def enabled(self) -> bool:
@@ -86,10 +88,13 @@ class Everything:
                 extra = f" (y {len(lines) - MAX_PER_SECTION} más)" if len(lines) > MAX_PER_SECTION else ""
                 found.append((title + extra, lines[:MAX_PER_SECTION]))
 
+        def marked(task: Any) -> str:
+            return self.mark(task) if self.mark else ""
+
         pending = [t for t in self.store.pending_tasks() if _matches(t.title, terms)]
-        add("📌 Tareas pendientes", [f"{t.title}" + (f" · {_day(t.overdue_from, tz)}" if t.overdue_from else "") for t in pending])
+        add("📌 Tareas pendientes", [f"{t.title}{marked(t)}" + (f" · {_day(t.overdue_from, tz)}" if t.overdue_from else "") for t in pending])
         done = [t for t in self.store.finished_tasks(1000) if _matches(t.title, terms)]
-        add("✅ Tareas terminadas", [f"{t.title} · {'hecha' if t.status == 'done' else 'cancelada'} el {_day(t.completed_at, tz)}"
+        add("✅ Tareas terminadas", [f"{t.title}{marked(t)} · {'hecha' if t.status == 'done' else 'cancelada'} el {_day(t.completed_at, tz)}"
                                     for t in done])
         notes = [text for _, text in self.store.list_facts(1000) if _matches(text, terms)]
         add("🧠 Notas", notes)

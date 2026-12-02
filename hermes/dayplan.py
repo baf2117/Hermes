@@ -41,6 +41,10 @@ class DayPlan:
         self.store, self.config, self._now, self.R = store, config, now, reply
         self.events = events  # Los eventos de hoy del calendario, si está conectado.
         self.send: Callable[[str, list], None] | None = None
+        self.mark: Callable[[Any], str] | None = None  # Marca de las tareas de una serie; sin ella, todo igual que antes.
+
+    def _marked(self, task: Any) -> str:
+        return self.mark(task) if self.mark else ""
 
     @property
     def enabled(self) -> bool:
@@ -82,7 +86,7 @@ class DayPlan:
         for task in self.store.pending_tasks():
             if task.due_at is not None and now.timestamp() <= task.due_at < end_of_today.timestamp():
                 start = datetime.fromtimestamp(task.due_at, now.tzinfo)
-                blocks.append((start, start + timedelta(minutes=30), f"{start:%H:%M} {task.title}"))
+                blocks.append((start, start + timedelta(minutes=30), f"{start:%H:%M} {task.title}{self._marked(task)}"))
         return sorted(blocks)
 
     def propose(self, now: datetime) -> tuple[str, list[tuple[int, int]]] | None:
@@ -103,10 +107,10 @@ class DayPlan:
                     break
                 cursor = _round_up(clash[1] + timedelta(minutes=GAP_MINUTES))
             if finish > day_end:
-                left.append(task.title)
+                left.append(f"{task.title}{self._marked(task)}")
                 continue
             slots.append((task.id, int(cursor.timestamp())))
-            lines.append(f"• {cursor:%H:%M} {task.title} ({why})")
+            lines.append(f"• {cursor:%H:%M} {task.title}{self._marked(task)} ({why})")
             cursor = _round_up(finish + timedelta(minutes=GAP_MINUTES))
         if not slots:
             text = (f"🗓 Hoy ya no queda tiempo libre en tu horario ({self.config.work_start:%H:%M}–{self.config.work_end:%H:%M}) "

@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 from array import array
 from types import SimpleNamespace
 
@@ -125,11 +126,16 @@ class FakeTranscriber:
 
 
 class FakeAssistant:
-    def __init__(self):
+    def __init__(self, replies=()):
         self.heard = []
+        self.channels = []
+        self.replies = list(replies)
 
-    def handle_text(self, text, spoken=False):
+    def handle_text(self, text, spoken=False, channel="telegram"):
         self.heard.append(text)
+        self.channels.append(channel)
+        if self.replies:
+            return self.replies.pop(0)
         return SimpleNamespace(text="🟡 Listo", buttons=[])
 
 
@@ -241,6 +247,85 @@ class ConversationTests(unittest.TestCase):
         for _ in range(400):
             voice.step()
         self.assertGreater(voice.noise, start)
+
+
+class SequenceTranscriber:
+    def __init__(self, *texts):
+        self.texts = list(texts)
+
+    def transcribe_pcm(self, pcm):
+        return self.texts.pop(0) if self.texts else ""
+
+
+class UnansweredQuestionTests(unittest.TestCase):
+    """RF-36, RF-39, RF-65: tras una pregunta sin botones se escucha la respuesta sin palabra de activación."""
+
+    def build(self, replies, texts, expire=None):
+        self.speaker, self.flushes = FakeSpeaker(), []
+        self.assistant = FakeAssistant(replies)
+        self.detector = FakeDetector([True])
+        self.expired = []
+
+        def expire_question(channel):
+            self.expired.append(channel)
+            return expire
+
+        frames = ([SILENCE] + [SPEECH] * 5 + [SILENCE] * 20) * 2
+        return HomeVoice(
+            self.detector, SequenceTranscriber(*texts), self.assistant, self.speaker, reader(frames),
+            lambda: self.flushes.append(1), expire_question=expire_question,
+        )
+
+    @staticmethod
+    def asking(text="¿Solo esta vez o para siempre?"):
+        return SimpleNamespace(text=text, buttons=[], awaits_answer=True)
+
+    def test_next_phrase_is_heard_without_beep_or_wake_word(self):
+        voice = self.build([self.asking()], ["cancela la tarea", "solo esta vez"])
+        with mock.patch("hermes.homevoice.record_utterance", wraps=record_utterance) as record:
+            voice.step()
+        self.assertEqual(self.speaker.chimes, 1)  # solo el de la activación
+        self.assertEqual(self.assistant.heard, ["cancela la tarea", "solo esta vez"])
+        self.assertEqual(self.assistant.channels, ["home", "home"])
+        self.assertEqual(record.call_count, 2)
+        self.assertEqual(record.call_args.args[2].start_timeout_frames, 1200)  # 120 s
+        self.assertEqual(self.speaker.said, ["¿Solo esta vez o para siempre?", "Listo"])
+        self.assertEqual(self.expired, [])
+
+    def test_silence_says_the_expiry_text(self):
+        voice = self.build([self.asking()], ["cancela la tarea"], expire="No cancelé nada.")
+        voice.step()
+        self.assertEqual(self.assistant.heard, ["cancela la tarea"])
+        self.assertEqual(self.expired, ["home"])
+        self.assertEqual(self.speaker.said[-1], "No cancelé nada.")
+
+    def test_silence_without_pending_question_says_nothing(self):
+        voice = self.build([self.asking()], ["cancela la tarea"], expire=None)
+        voice.step()
+        self.assertEqual(self.speaker.said, ["¿Solo esta vez o para siempre?"])
+
+    def test_empty_transcription_counts_as_no_answer(self):
+        voice = self.build([self.asking()], ["cancela la tarea", ""], expire="No creé la recurrente.")
+        voice.step()
+        self.assertEqual(self.speaker.said[-1], "No creé la recurrente.")
+
+    def test_answer_that_asks_again_keeps_listening(self):
+        voice = self.build([self.asking("¿Qué días?"), self.asking("¿Solo esta vez?")], ["a", "b"], expire="Nada.")
+        voice.step()
+        self.assertEqual(self.assistant.heard, ["a", "b"])
+        self.assertEqual(self.expired, ["home"])
+
+    def test_without_question_nothing_changes_and_no_expiry(self):
+        voice = self.build([], ["pagar la luz"], expire="No debería decirse")
+        voice.step()
+        self.assertEqual(self.speaker.said, ["Listo"])
+        self.assertEqual(self.expired, [])
+
+    def test_without_expiry_hook_voice_works_as_before(self):
+        voice = self.build([self.asking()], ["a"])
+        voice.expire_question = None
+        voice.step()
+        self.assertEqual(self.speaker.said, ["¿Solo esta vez o para siempre?"])
 
 
 class DetectorTests(unittest.TestCase):

@@ -54,6 +54,8 @@ doctor número primero nombre cuenta cuentas tienda escuela oficina carro coche 
 serie juego partido equipo música canción libro teléfono celular computadora internet
 """.split()))
 MAX_SPOKEN_CHARS = 500
+ANSWER_WAIT_SECONDS = 120  # Tras una pregunta sin botones se espera la respuesta este tiempo, sin palabra de activación.
+ANSWER_WAIT_FRAMES = ANSWER_WAIT_SECONDS * 10
 
 _NOT_SPEAKABLE = re.compile(r"[^\w\s.,;:¿?¡!%/()-]", re.UNICODE)
 _TASK_NUMBER = re.compile(r"#\d+\s*")
@@ -235,6 +237,7 @@ class HomeVoice:
         status: VoiceStatus | None = None,
         wake_word: str = "hermes",
         verify_wake: bool = False,
+        expire_question: Callable[[str], str | None] | None = None,
     ):
         self.detector = detector
         self.transcriber = transcriber
@@ -245,6 +248,7 @@ class HomeVoice:
         self.status = status or VoiceStatus()
         self.wake_word = wake_word
         self.verify_wake = verify_wake
+        self.expire_question = expire_question  # Texto de «no se hizo nada» si la pregunta sigue sin respuesta.
         self.noise = 100.0
         self._peak = 0.0
         self._recent: deque[bytes] = deque(maxlen=WAKE_WINDOW_FRAMES)
@@ -266,6 +270,28 @@ class HomeVoice:
             self._conversation(lead)
         else:
             self.noise = 0.98 * self.noise + 0.02 * rms(frame)
+
+    def _follow_up(self, stage: Callable[..., Any]) -> Any:
+        """Escucha la respuesta a una pregunta sin botones: sin pitido ni palabra de activación, hasta 120 s.
+
+        Devuelve la respuesta del asistente (que puede volver a preguntar) o None si nadie contestó; en ese
+        caso dice el texto de vencimiento, si lo hay.
+        """
+        self.flush()  # Lo que el micrófono oyó mientras Hermes preguntaba.
+        pcm = stage(
+            "esperar", "grabando",
+            lambda: record_utterance(self._read_measured, self.noise, RecordSettings(start_timeout_frames=ANSWER_WAIT_FRAMES)),
+        )
+        heard = stage("transcribir", "transcribiendo", lambda: self.transcriber.transcribe_pcm(pcm)) if pcm else ""
+        order = strip_wake_word(heard, self.wake_word) if heard else ""
+        if not order:
+            expired = self.expire_question("home") if self.expire_question else None
+            if expired:
+                stage("hablar", "hablando", lambda: self.speaker.speak(speakable(expired)))
+            return None
+        reply = stage("pensar", "pensando", lambda: self.assistant.handle_text(order, spoken=True, channel="home"))
+        stage("hablar", "hablando", lambda: self.speaker.speak(speakable(getattr(reply, "spoken", None) or reply.text)))
+        return reply
 
     def _conversation(self, lead: bytes = b"") -> None:
         """Con verify_wake, Whisper transcribe juntos el audio previo (donde debería estar "Hermes") y la
@@ -309,10 +335,12 @@ class HomeVoice:
             if not order:
                 outcome = "solo_nombre"
                 return
-            reply = stage("pensar", "pensando", lambda: self.assistant.handle_text(order, spoken=True))
+            reply = stage("pensar", "pensando", lambda: self.assistant.handle_text(order, spoken=True, channel="home"))
             answer = speakable(getattr(reply, "spoken", None) or reply.text)
             stage("hablar", "hablando", lambda: self.speaker.speak(answer))
             outcome = "ok"
+            while getattr(reply, "awaits_answer", False):
+                reply = self._follow_up(stage)
         except Exception:
             log.exception("Error durante la conversación por voz")
             try:

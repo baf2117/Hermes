@@ -31,6 +31,7 @@ from .dayplan import DayPlan
 from .followup import MailFollowup
 from .links import Links
 from .receipts import Receipts
+from .recurring import Recurring
 from .search import Everything
 from .net import prefer_ipv4
 from .outside import (
@@ -180,6 +181,31 @@ def shared_piper(config: Config) -> Callable[[], PiperSpeaker | None]:
     return get
 
 
+def connect_recurring(
+    recurring: Recurring, assistant: Assistant, scheduler: Scheduler | None, editor: TaskEditor,
+    planner: DayPlan, everything: Everything,
+) -> None:
+    """Engancha las tareas recurrentes (spec 003): ganchos del asistente, scheduler, botones, página y marcas."""
+    assistant.create_hooks.append(recurring.create_hook)
+    assistant.cancel_guards.append(recurring.cancel_guard)
+    assistant.edit_hooks.append(recurring.edit_hook)
+    assistant.answer_hooks.append(recurring.answer_hook)
+    assistant.finish_hooks.append(recurring.on_closed)
+    assistant.task_mark = recurring.task_mark
+    assistant.button_hooks.update(recurring.button_hooks())
+    editor.recurring = recurring
+    editor.reopen_hooks.append(recurring.on_reopened)
+    everything.mark = recurring.task_mark
+    planner.mark = recurring.task_mark
+    if scheduler is not None:
+        recurring.connect(scheduler)  # always_ticks (aparición) y extra_ticks (mensajes)
+
+
+def tasks_with_recurring(store: Store, config: Config, recurring: Recurring) -> dict[str, Any]:
+    """Lo que entrega `/tasks`: las tareas de siempre más las series recurrentes."""
+    return {**tasks_snapshot(store, config.categories, int(time.time()), config.category_colors), **recurring.snapshot()}
+
+
 def start_home_voice(
     config: Config,
     assistant: Assistant,
@@ -187,6 +213,7 @@ def start_home_voice(
     status: VoiceStatus,
     stop: threading.Event,
     piper: Callable[[], PiperSpeaker | None],
+    expire_question: Callable[[str], str | None] | None = None,
 ) -> None:
     def build(read: Callable[[], bytes], flush: Callable[[], None]) -> HomeVoice:
         transcriber.preload()
@@ -204,6 +231,7 @@ def start_home_voice(
             status,
             config.wake_word,
             config.verify_wake_word,
+            expire_question,
         )
 
     threading.Thread(target=run_microphone_loop, args=(build, stop), daemon=True, name="home-voice").start()
@@ -351,10 +379,12 @@ def run(config: Config) -> int:
         status.set_paused(True)  # La pausa del micrófono se conserva entre reinicios.
     status.on_pause = lambda paused: store.kv_set(PAUSED_KEY, "1" if paused else "0")
     status.set_usage_source(lambda: usage_snapshot(store))
-    status.set_task_source(lambda: tasks_snapshot(store, config.categories, int(time.time()), config.category_colors))
+    recurring = Recurring(store, assistant, config, assistant._now, Reply)
+    status.set_task_source(lambda: tasks_with_recurring(store, config, recurring))
     status.set_source("usage", lambda: usage_report(store, datetime.now().astimezone()))
     status.set_source("history", lambda: history_report(store, status))
-    status.set_action("tasks", TaskEditor(assistant).apply)
+    task_editor = TaskEditor(assistant)
+    status.set_action("tasks", task_editor.apply)
     apuntes = ExtrasEditor(assistant)
     status.set_source("extras", apuntes.snapshot)
     status.set_action("extras", apuntes.apply)
@@ -405,6 +435,8 @@ def run(config: Config) -> int:
                             agenda.today if config.allowed_chat_id is not None and calendars else None)
     assistant.text_hooks.append(everything.handle)
     assistant.command_hooks["/buscar"] = everything.command
+    connect_recurring(recurring, assistant, scheduler if config.allowed_chat_id is not None else None,
+                      task_editor, planner, everything)
     status.set_source("bills", bills.snapshot)
     status.set_action("bills", bills.apply)
     piper = shared_piper(config)
@@ -445,7 +477,7 @@ def run(config: Config) -> int:
     if problem := home_voice_problem(config):
         logging.warning("Voz en casa no disponible: %s", problem)
     else:
-        start_home_voice(config, assistant, transcriber, status, stop, piper)
+        start_home_voice(config, assistant, transcriber, status, stop, piper, recurring.expire_question)
 
     logging.info("Hermes %s en marcha desde %s", __version__, datetime.now().astimezone().isoformat(timespec="seconds"))
     try:

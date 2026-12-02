@@ -103,9 +103,9 @@ class PageVoice:
             if not heard:
                 outcome = "sin_texto"
                 raise ValueError(NOTHING_HEARD)
-            reply = self._timed(timings, "pensar", lambda: self.assistant.handle_text(heard, spoken=True))
+            reply = self._timed(timings, "pensar", lambda: self.assistant.handle_text(heard, spoken=True, channel="page"))
             answer = speakable(getattr(reply, "spoken", None) or reply.text)
-            result: dict[str, Any] = {"heard": heard, "reply": reply.text}
+            result: dict[str, Any] = {"heard": heard, "reply": reply.text, "awaits": bool(getattr(reply, "awaits_answer", False))}
             rendered = self._timed(timings, "hablar", lambda: self._render(answer))
             if rendered:
                 result["audio"] = base64.b64encode(rendered[0]).decode("ascii")

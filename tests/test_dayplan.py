@@ -47,6 +47,25 @@ class DayPlanTests(unittest.TestCase):
             "¿Te las acomodo a esas horas? Te aviso de cada una a su tiempo.",
         ])
 
+    def test_mark_is_added_to_listed_tasks(self):
+        self.plan.mark = lambda task: " · 🔁 cada 5 días" if task.id == self.today.id else ""
+        lines = self.plan.offer(self.now).text.split("\n")
+        self.assertIn("• 12:15 Mandar propuesta · 🔁 cada 5 días (vence hoy)", lines)
+        self.assertIn("• 09:45 Pagar la tarjeta (atrasada)", lines)
+        self.plan.mark = lambda task: ""
+        self.assertEqual(self.plan.offer(self.now).text, DayPlan(self.store, self.config, lambda: self.now, Reply, lambda now: self.events).offer(self.now).text)
+
+    def test_mark_is_added_to_tasks_that_did_not_fit(self):
+        self.config.work_end = time(11, 0)  # Solo cabe la primera.
+        self.plan.mark = lambda task: " · 🔁 cada 5 días" if task.id == self.today.id else ""
+        text = self.plan.offer(self.now).text
+        left = next(line for line in text.split("\n") if line.startswith("No cupieron:"))
+        self.assertIn("Mandar propuesta · 🔁 cada 5 días", left)
+        self.assertIn("Revisar contrato,", left + ",")
+        self.plan.mark = None
+        left = next(line for line in self.plan.offer(self.now).text.split("\n") if line.startswith("No cupieron:"))
+        self.assertNotIn("🔁", left)
+
     def test_slots_skip_events_with_a_breather(self):
         _, slots = self.plan.propose(self.now)
         times = {task_id: datetime.fromtimestamp(stamp, TZ).strftime("%H:%M") for task_id, stamp in slots}
