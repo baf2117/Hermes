@@ -548,6 +548,28 @@ body.can-speak .toast { bottom:calc(var(--sp-7) * 2 + env(safe-area-inset-bottom
 .cal-day .dots i { width:6px; height:6px; border-radius:var(--r-full); background:var(--ink-3); }
 .cal-day .dots i.alta, .cal-day .dots i.late { background:var(--danger); }
 .cal-none { padding:var(--sp-3) var(--sp-4); color:var(--ink-2); font-size:var(--fs-sm); }
+/* Recurrentes (spec 003): sección debajo de las tarjetas. El estado vive en el glifo; la fila nunca se pinta de color. */
+#recurring { margin:var(--sp-4) 0 0; padding:0; overflow:hidden; }
+#recurring[hidden] { display:none; }
+#recurring .group-head { flex-wrap:wrap; border-bottom:1px solid var(--line); }
+#recurring .group-head .name { white-space:nowrap; }
+#recurring.closed .group-head { border-bottom:0; }
+#recurring.closed .chev { transform:rotate(-45deg); margin-bottom:0; }
+.rec-new { flex:none; margin:var(--sp-2) var(--sp-3) var(--sp-2) auto; }
+.rec-list { margin:0; padding:0; list-style:none; }
+.rec-row { display:flex; align-items:flex-start; gap:var(--sp-2); padding:var(--sp-1) var(--sp-1) var(--sp-2) var(--sp-4); border-top:1px solid var(--line); }
+.rec-row:first-child { border-top:0; }
+.rec-glyph { flex:none; display:grid; place-items:center; width:16px; height:32px; color:var(--ink-2); }
+.rec-glyph svg { display:block; }
+.rec-row.paused .rec-glyph { color:var(--ink-3); }
+.rec-main { flex:1; min-width:0; }
+.rec-meta { display:flex; align-items:flex-start; gap:var(--sp-2); color:var(--ink-3); font-size:var(--fs-xs); line-height:1.4; }
+.rec-meta .dot { margin-top:var(--sp-1); }
+.rec-meta span:last-child { min-width:0; overflow-wrap:anywhere; }
+.rec-state { margin-top:var(--sp-1); color:var(--ink-2); font-size:var(--fs-sm); font-weight:500; line-height:1.4; overflow-wrap:anywhere; }
+.rec-row.paused .rec-state { font-weight:600; }
+.rec-pause { flex:none; margin:0; }
+#recurring .empty-state { padding:var(--sp-5) var(--sp-4); }
 @media (hover:hover) and (pointer:fine) {
   #stats .stat:not([aria-pressed="true"]):hover { border-color:var(--line-strong); }
   .mode button:not([aria-pressed="true"]):hover { color:var(--ink); }
@@ -567,7 +589,7 @@ body.can-speak .toast { bottom:calc(var(--sp-7) * 2 + env(safe-area-inset-bottom
   .undo { min-width:44px; justify-content:center; }
   .cal-nav { min-width:44px; min-height:44px; }
   .tick { width:44px; height:44px; }
-  .urg { height:44px; }
+  .urg, .rec-glyph { height:44px; }
   .task.ended .urg { height:32px; }
   .task-title.linkish, .steps .linkish { min-height:44px; }
 }
@@ -580,6 +602,8 @@ body.can-speak .toast { bottom:calc(var(--sp-7) * 2 + env(safe-area-inset-bottom
   .group-head { padding-left:var(--sp-3); padding-right:var(--sp-3); }
   .group-toggle { padding-left:var(--sp-3); padding-right:var(--sp-3); }
   .group-say { padding-left:var(--sp-3); padding-right:var(--sp-3); }
+  .rec-row { padding-left:var(--sp-3); }
+  .rec-new { margin-right:var(--sp-2); padding:0 var(--sp-3); }
   /* Siete días caben a 375 px (también con barra de desplazamiento) con celdas de al menos 44×48: sin relleno y 2 px de separación. */
   .cal { padding:0; }
   .cal-head { padding:var(--sp-1) var(--sp-1) 0; }
@@ -1311,23 +1335,23 @@ th:first-child, td:first-child { padding-left:0; text-align:left; white-space:no
    en el editor la fila queda fija al pie (sticky) y el contenido se desplaza por encima; en la
    confirmación se desplaza el texto y en la foto se encoge la imagen. En el teléfono el editor es una
    hoja inferior a todo el ancho. Solo `[open]` cambia display: sin él, el diálogo cerrado se vería. */
-dialog#editor, dialog#ask, dialog#rc-photo { padding:0; color:var(--ink); background:var(--surface); border:1px solid var(--line);
+dialog#editor, dialog#series-form, dialog#ask, dialog#choice, dialog#rc-photo { padding:0; color:var(--ink); background:var(--surface); border:1px solid var(--line);
   border-radius:var(--r-lg); box-shadow:var(--shadow-float); max-height:calc(100vh - 2 * var(--sp-4)); max-height:calc(100dvh - 2 * var(--sp-4)); }
-dialog#editor::backdrop, dialog#ask::backdrop, dialog#rc-photo::backdrop { background:var(--scrim); }
-dialog#editor[open], dialog#ask[open], dialog#rc-photo[open] { animation:dialog-in var(--dur-3) var(--ease-out); }
+dialog#editor::backdrop, dialog#series-form::backdrop, dialog#ask::backdrop, dialog#choice::backdrop, dialog#rc-photo::backdrop { background:var(--scrim); }
+dialog#editor[open], dialog#series-form[open], dialog#ask[open], dialog#choice[open], dialog#rc-photo[open] { animation:dialog-in var(--dur-3) var(--ease-out); }
 @keyframes dialog-in { from { opacity:0; transform:scale(.98); } }
 @keyframes sheet-in { from { transform:translateY(100%); } }
 @keyframes dialog-fade { from { opacity:0; } }
 /* Editor de tarea */
-dialog#editor { width:min(560px, calc(100vw - 2 * var(--sp-4))); overflow:auto; overscroll-behavior:contain; }
-#ed-form { display:flex; flex-direction:column; gap:var(--sp-4); padding:var(--sp-4) var(--sp-5) 0; }
+dialog#editor, dialog#series-form { width:min(560px, calc(100vw - 2 * var(--sp-4))); overflow:auto; overscroll-behavior:contain; }
+#ed-form, #sf-form { display:flex; flex-direction:column; gap:var(--sp-4); padding:var(--sp-4) var(--sp-5) 0; }
 .ed-head { display:flex; align-items:flex-start; gap:var(--sp-3); }
 .ed-head h3 { margin:0; font-size:var(--fs-lg); font-weight:600; line-height:1.3; }
 .ed-head .linkish { display:inline-flex; align-items:center; min-height:32px; color:var(--ink-2); font-size:var(--fs-sm); }
 .field { display:flex; flex-direction:column; gap:var(--sp-1); min-width:0; margin:0; padding:0; border:0; }
-.field > span, .field legend, .field-label { padding:0; color:var(--ink-2); font-size:var(--fs-sm); font-weight:500; line-height:1.4; }
+.field > span, .field > .lbl, .field legend, .field-label { padding:0; color:var(--ink-2); font-size:var(--fs-sm); font-weight:500; line-height:1.4; }
 /* La etiqueta de un campo de fecha también se toca: crece hacia el hueco de encima (sin apartar nada) hasta 32 px, o 44 en táctil. */
-label.field-label { display:flex; align-items:flex-end; min-height:32px; margin-top:calc(-1 * var(--sp-3)); }
+label.field-label, .field > label.lbl { display:flex; align-items:flex-end; min-height:32px; margin-top:calc(-1 * var(--sp-3)); }
 .field input, .field select, .add-step input { width:100%; min-width:0; background:var(--surface-soft); }
 .row2 { display:grid; grid-template-columns:1fr 1fr; gap:var(--sp-3); }
 /* Urgencia: control segmentado; la opción elegida lleva fondo, borde y más peso (no solo color). */
@@ -1341,7 +1365,7 @@ label.field-label { display:flex; align-items:flex-end; min-height:32px; margin-
 .seg-ctl input:focus-visible + span { outline:2px solid var(--focus); outline-offset:2px; }
 .date-row { display:flex; gap:var(--sp-2); }
 .date-row input { flex:1; }
-#ed-form button:disabled:not(.primary, .ghost, .danger) { opacity:.5; cursor:default; }
+#ed-form button:disabled:not(.primary, .ghost, .danger), #sf-form button:disabled:not(.primary, .ghost, .danger, .sf-day) { opacity:.5; cursor:default; }
 .ed-steps { list-style:none; margin:var(--sp-1) 0 var(--sp-2); padding:0; border:1px solid var(--line); border-radius:var(--r-md); }
 .ed-steps li { display:flex; align-items:center; gap:var(--sp-3); min-height:44px; padding:0 var(--sp-3); border-top:1px solid var(--line); font-size:var(--fs-sm); }
 .ed-steps li:first-child { border-top:0; }
@@ -1355,12 +1379,46 @@ label.field-label { display:flex; align-items:flex-end; min-height:32px; margin-
 /* Acción principal del editor (Guardar): fila fija al pie del diálogo, por encima del contenido que se desplaza. */
 .ed-actions { position:sticky; bottom:0; z-index:1; display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-2);
   margin:0 calc(-1 * var(--sp-5)); padding:var(--sp-3) var(--sp-5) calc(var(--sp-3) + env(safe-area-inset-bottom)); background:var(--surface); border-top:1px solid var(--line); }
+/* Formulario de la serie (spec 003): comparte el estilo del editor; añade el intervalo, los días y el error por campo.
+   El error de un campo lleva borde --danger (aria-invalid) y su texto de 14 px debajo, unido por aria-describedby. */
+.field-err { color:var(--danger); font-size:var(--fs-sm); line-height:1.4; overflow-wrap:anywhere; }
+.field-err:empty { display:none; }
+.field-help { color:var(--ink-2); font-size:var(--fs-sm); line-height:1.4; }
+.field-help[hidden] { display:none; }
+.sf-nums { display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-2) var(--sp-4); margin-top:var(--sp-2); }
+.sf-num { display:flex; align-items:center; gap:var(--sp-2); color:var(--ink-2); font-size:var(--fs-md); }
+.sf-num[hidden] { display:none; }
+.field .sf-num input, .field .sf-deadline input { flex:none; width:5.5rem; }
+/* Siete botones de 44 px (308) caben a 375 px aun con la barra de desplazamiento del escritorio (328 px útiles); el hueco se reparte entre ellos. */
+.sf-days { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--sp-1) 0; margin-top:var(--sp-2); }
+.sf-days[hidden] { display:none; }
+.sf-day { flex:none; width:44px; height:44px; padding:0; font:inherit; font-size:var(--fs-sm); color:var(--ink-2); background:var(--surface-soft);
+  border:1px solid var(--line-strong); border-radius:var(--r-sm); cursor:pointer; transition:background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
+.sf-day[aria-pressed="true"] { color:var(--ink); background:var(--accent-soft); border-color:var(--accent); font-weight:600; }
+.sf-days[aria-invalid="true"] .sf-day { border-color:var(--danger); }
+.seg-ctl[aria-invalid="true"] { border-color:var(--danger); }
+.seg-ctl.two { grid-template-columns:repeat(2, 1fr); }
+.seg-ctl.two span::before { display:none; }
+.seg-ctl.two span { text-align:center; }
+.seg-ctl input:disabled + span { color:var(--ink-3); cursor:default; }
+.seg-ctl input:disabled { cursor:default; }
+.sf-deadline { flex-wrap:wrap; align-items:center; }
+.sf-deadline .sf-unit { color:var(--ink-2); font-size:var(--fs-sm); }
+.sf-step { flex:1; min-width:0; padding:var(--sp-2) 0; overflow-wrap:anywhere; }
+#sf-form [aria-busy="true"] { cursor:progress; }
+#sf-form [hidden] { display:none; }
 /* Confirmación: el texto se desplaza si es largo; los botones quedan al pie. */
 dialog#ask { width:min(400px, calc(100vw - 2 * var(--sp-4))); overflow:hidden; }
 dialog#ask[open], dialog#rc-photo[open] { display:flex; flex-direction:column; }
 dialog#ask p { flex:0 1 auto; min-height:0; overflow:auto; margin:0; padding:var(--sp-5) var(--sp-5) var(--sp-4); font-size:var(--fs-md); line-height:1.5; overflow-wrap:anywhere; }
 .ask-actions { flex:none; display:flex; justify-content:flex-end; flex-wrap:wrap; gap:var(--sp-2); padding:0 var(--sp-5) var(--sp-5); }
 .ask-actions button { margin-left:0; margin-right:0; }
+/* Pregunta con opciones (spec 003, RF-33 y RF-38): título con su ✕ y las opciones al pie; en el teléfono es una hoja inferior con un botón por fila a todo el ancho. */
+dialog#choice { width:min(440px, calc(100vw - 2 * var(--sp-4))); overflow:auto; overscroll-behavior:contain; }
+.ch-head { display:flex; align-items:flex-start; gap:var(--sp-3); padding:var(--sp-5) var(--sp-4) var(--sp-4) var(--sp-5); }
+.ch-head p { flex:1; min-width:0; margin:0; font-size:var(--fs-md); line-height:1.5; overflow-wrap:anywhere; }
+.choice-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:var(--sp-2); padding:0 var(--sp-5) var(--sp-5); }
+.choice-actions button { margin-left:0; margin-right:0; }
 /* Foto de recibo: la imagen y la lista se encogen para que «Cerrar» se vea siempre. */
 dialog#rc-photo { width:min(560px, calc(100vw - 2 * var(--sp-4))); overflow:hidden; }
 #rc-photo-img { flex:0 1 auto; display:block; width:100%; min-height:0; max-height:70vh; max-height:70dvh; margin:var(--sp-3) 0 0; padding:0 var(--sp-3); object-fit:contain; }
@@ -1369,22 +1427,28 @@ dialog#rc-photo { width:min(560px, calc(100vw - 2 * var(--sp-4))); overflow:hidd
 #rc-photo .ask-actions { padding:var(--sp-3); }
 @media (hover:hover) and (pointer:fine) {
   .ed-head .linkish:not(:disabled):hover, .ed-steps .linkish:not(:disabled):hover { color:var(--ink); }
-  .seg-ctl input:not(:checked):hover + span { color:var(--ink); }
+  .seg-ctl input:not(:checked):not(:disabled):hover + span { color:var(--ink); }
+  .sf-day:hover { color:var(--ink); border-color:var(--ink-2); }
 }
 @media (pointer:coarse), (max-width:640px) {
   .seg-ctl span, .ed-steps .linkish { min-height:44px; }
   .ed-head .linkish { min-height:44px; }
-  label.field-label { min-height:44px; margin-top:calc(-1 * var(--sp-4)); }
+  label.field-label, .field > label.lbl { min-height:44px; margin-top:calc(-1 * var(--sp-4)); }
 }
 @media (max-width:480px) { .row2 { grid-template-columns:1fr; } }
 /* En el teléfono el editor sube desde abajo como hoja inferior a todo el ancho. */
 @media (max-width:640px) {
-  dialog#editor { width:100vw; max-width:100vw; max-height:92vh; max-height:92dvh; margin:auto 0 0; border-width:1px 0 0; border-radius:var(--r-lg) var(--r-lg) 0 0; }
-  dialog#editor[open] { animation-name:sheet-in; }
-  #ed-form { padding:var(--sp-4) var(--sp-4) 0; }
+  dialog#editor, dialog#series-form { width:100vw; max-width:100vw; max-height:92vh; max-height:92dvh; margin:auto 0 0; border-width:1px 0 0; border-radius:var(--r-lg) var(--r-lg) 0 0; }
+  dialog#editor[open], dialog#series-form[open] { animation-name:sheet-in; }
+  #ed-form, #sf-form { padding:var(--sp-4) var(--sp-4) 0; }
   .ed-actions { margin:0 calc(-1 * var(--sp-4)); padding:var(--sp-3) var(--sp-4) calc(var(--sp-3) + env(safe-area-inset-bottom)); }
   .ed-actions .ghost { margin-left:auto; }
   .ed-actions .primary { order:3; flex:1 1 100%; margin-left:0; }
+  dialog#choice { width:100vw; max-width:100vw; max-height:92vh; max-height:92dvh; margin:auto 0 0; border-width:1px 0 0; border-radius:var(--r-lg) var(--r-lg) 0 0; }
+  dialog#choice[open] { animation-name:sheet-in; }
+  .ch-head { padding:var(--sp-4) var(--sp-3) var(--sp-3) var(--sp-4); }
+  .choice-actions { flex-direction:column; padding:0 var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-bottom)); }
+  .choice-actions button { width:100%; }
   .date-row { flex-wrap:wrap; }
   .date-row input { flex:1 1 190px; }
 }
@@ -1396,7 +1460,7 @@ dialog#rc-photo { width:min(560px, calc(100vw - 2 * var(--sp-4))); overflow:hidd
 }
 /* Reducir movimiento: los diálogos y la hoja solo aparecen, sin escala ni desplazamiento. */
 @media (prefers-reduced-motion: reduce) {
-  dialog#editor[open], dialog#ask[open], dialog#rc-photo[open] { animation-name:dialog-fade; }
+  dialog#editor[open], dialog#series-form[open], dialog#ask[open], dialog#choice[open], dialog#rc-photo[open] { animation-name:dialog-fade; }
 }
 </style>
 </head>
@@ -1441,6 +1505,7 @@ dialog#rc-photo { width:min(560px, calc(100vw - 2 * var(--sp-4))); overflow:hidd
   </div>
   <div class="filters" id="filters" role="group" aria-label="Filtrar por categoría"></div>
   <div class="groups" id="groups"><div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div><span class="sr-only" role="status">Cargando las tareas</span></div>
+  <section id="recurring" hidden></section>
 </div>
 
 <div class="view" id="view-vivo" aria-busy="true" hidden>
@@ -1500,6 +1565,9 @@ dialog#rc-photo { width:min(560px, calc(100vw - 2 * var(--sp-4))); overflow:hidd
   </nav>
   <div class="set-note" id="ap-quiet" hidden><span id="ap-quiet-text"></span><button type="button" class="ghost" id="ap-quiet-off" style="margin-left:0">Quitar el silencio</button></div>
   <template id="add-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></template>
+  <template id="rec-loop-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg></template>
+  <template id="rec-pause-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M8 5v14M16 5v14"/></svg></template>
+  <template id="rec-play-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 4.5v15l12-7.5z"/></svg></template>
   <template id="ap-x-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></template>
   <div class="ap-grid">
     <section class="ap-page" data-sub="listas" hidden>
@@ -1665,6 +1733,97 @@ dialog#rc-photo { width:min(560px, calc(100vw - 2 * var(--sp-4))); overflow:hidd
     </div>
   </form>
 </dialog>
+<dialog id="series-form" aria-labelledby="sf-heading">
+  <form id="sf-form" novalidate>
+    <div class="ed-head">
+      <h3 id="sf-heading">Nueva tarea recurrente</h3>
+      <button type="button" class="icon-btn" id="sf-close" aria-label="Cerrar sin guardar">✕</button>
+    </div>
+    <div class="field">
+      <label class="lbl" for="sf-title">Título</label>
+      <input id="sf-title" maxlength="200" autocomplete="off" aria-describedby="sf-err-title">
+      <div class="field-err" id="sf-err-title"></div>
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label class="lbl" for="sf-category">Categoría</label>
+        <select id="sf-category" aria-describedby="sf-err-category"></select>
+        <div class="field-err" id="sf-err-category"></div>
+      </div>
+      <div class="field">
+        <label class="lbl" for="sf-repeat">Insistir</label>
+        <select id="sf-repeat" aria-describedby="sf-err-repeat"></select>
+        <div class="field-err" id="sf-err-repeat"></div>
+      </div>
+    </div>
+    <fieldset class="field" aria-describedby="sf-err-urgency">
+      <legend>Urgencia</legend>
+      <div class="seg-ctl" id="sf-urgency">
+        <label><input type="radio" name="sf-urgency" value="baja"><span style="--u:var(--u-baja)">Baja</span></label>
+        <label><input type="radio" name="sf-urgency" value="media"><span style="--u:var(--u-media)">Normal</span></label>
+        <label><input type="radio" name="sf-urgency" value="alta"><span style="--u:var(--u-alta)">Urgente</span></label>
+      </div>
+      <div class="field-err" id="sf-err-urgency"></div>
+    </fieldset>
+    <fieldset class="field">
+      <legend>Cada cuánto</legend>
+      <select id="sf-kind" aria-label="Tipo de intervalo" aria-describedby="sf-err-kind">
+        <option value="days">Cada N días</option>
+        <option value="weeks">Cada N semanas</option>
+        <option value="weekdays">Días de la semana</option>
+        <option value="monthday">Un día del mes</option>
+      </select>
+      <div class="field-err" id="sf-err-kind"></div>
+      <div class="sf-days" id="sf-days" role="group" aria-label="Días de la semana" aria-describedby="sf-err-weekdays" hidden>
+        <button type="button" class="sf-day" data-day="0" aria-pressed="false">L</button>
+        <button type="button" class="sf-day" data-day="1" aria-pressed="false">M</button>
+        <button type="button" class="sf-day" data-day="2" aria-pressed="false">X</button>
+        <button type="button" class="sf-day" data-day="3" aria-pressed="false">J</button>
+        <button type="button" class="sf-day" data-day="4" aria-pressed="false">V</button>
+        <button type="button" class="sf-day" data-day="5" aria-pressed="false">S</button>
+        <button type="button" class="sf-day" data-day="6" aria-pressed="false">D</button>
+      </div>
+      <div class="field-err" id="sf-err-weekdays"></div>
+      <div class="sf-nums">
+        <div class="sf-num" id="sf-month-row" hidden><span>Día</span><input type="number" id="sf-month-day" min="1" max="31" inputmode="numeric" aria-label="Día del mes" aria-describedby="sf-err-month-day"></div>
+        <div class="sf-num"><span>Cada</span><input type="number" id="sf-every" min="1" inputmode="numeric" aria-describedby="sf-err-every"><span id="sf-every-unit">días</span></div>
+      </div>
+      <div class="field-err" id="sf-err-month-day"></div>
+      <div class="field-err" id="sf-err-every"></div>
+    </fieldset>
+    <fieldset class="field" aria-describedby="sf-mode-help sf-err-mode">
+      <legend>Modo</legend>
+      <div class="seg-ctl two" id="sf-mode">
+        <label><input type="radio" name="sf-mode" value="completion"><span>Desde que se completa</span></label>
+        <label><input type="radio" name="sf-mode" value="fixed"><span>Fecha fija</span></label>
+      </div>
+      <div class="field-help" id="sf-mode-help" hidden>Estos intervalos van siempre en fecha fija.</div>
+      <div class="field-err" id="sf-err-mode"></div>
+    </fieldset>
+    <div class="field">
+      <label class="lbl" for="sf-remind">Hora de aviso</label>
+      <div class="date-row"><input type="time" id="sf-remind" aria-describedby="sf-remind-help sf-err-remind"><button type="button" class="ghost" id="sf-noremind">Sin hora</button></div>
+      <div class="field-help" id="sf-remind-help">Sin hora, sale en el resumen de la mañana.</div>
+      <div class="field-err" id="sf-err-remind"></div>
+    </div>
+    <div class="field">
+      <label class="lbl" for="sf-deadline">Fecha límite</label>
+      <div class="date-row sf-deadline"><input type="number" id="sf-deadline" min="0" max="30" inputmode="numeric" aria-describedby="sf-err-deadline"><span class="sf-unit">días después de aparecer</span><button type="button" class="ghost" id="sf-nodeadline">Sin fecha límite</button></div>
+      <div class="field-err" id="sf-err-deadline"></div>
+    </div>
+    <div class="field">
+      <div class="field-label" id="sf-steps-label">Pasos</div>
+      <ul class="ed-steps" id="sf-steps" aria-labelledby="sf-steps-label"></ul>
+      <div class="add-step"><input id="sf-new-step" maxlength="200" placeholder="Agregar un paso…" aria-label="Nuevo paso" autocomplete="off" aria-describedby="sf-err-steps"><button type="button" class="ghost" id="sf-add-step">Agregar</button></div>
+      <div class="field-err" id="sf-err-steps"></div>
+    </div>
+    <div class="ed-error" id="sf-error" role="alert"></div>
+    <div class="ed-actions">
+      <button type="button" class="danger" id="sf-delete">Borrar serie</button>
+      <button type="submit" class="primary" id="sf-save">Guardar</button>
+    </div>
+  </form>
+</dialog>
 <div class="talk-panel" id="talk-panel" role="status" aria-live="polite" hidden>
   <button type="button" class="icon-btn" id="talk-close" aria-label="Cerrar la respuesta">✕</button>
   <div class="heard" id="talk-heard"></div>
@@ -1687,6 +1846,13 @@ dialog#rc-photo { width:min(560px, calc(100vw - 2 * var(--sp-4))); overflow:hidd
     <button type="button" class="danger" id="ask-yes">Borrar</button>
   </div>
 </dialog>
+<dialog id="choice" aria-labelledby="choice-text">
+  <div class="ch-head">
+    <p id="choice-text"></p>
+    <button type="button" class="icon-btn" id="choice-close" aria-label="Cerrar">✕</button>
+  </div>
+  <div class="choice-actions" id="choice-actions"></div>
+</dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toast-text"></span><button type="button" id="toast-undo" hidden>Deshacer</button></div>
 <script>
 const $ = id => document.getElementById(id);
@@ -1701,7 +1867,7 @@ async function send(path, body) {
   if (res.status === 401) { location.href = "/login"; throw Object.assign(new Error("La sesión terminó; entra de nuevo."), { session: true }); }
   if (res.status === 403) { location.reload(); throw Object.assign(new Error("Hermes se reinició; recargando la página…"), { session: true }); }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "No se pudo guardar.");
+  if (!res.ok) throw Object.assign(new Error(data.error || "No se pudo guardar."), { field: data.field });
   return data;
 }
 // Diálogos (RF-29): showModal deja el foco dentro y cierra con Escape; al cerrarse, el foco vuelve al
@@ -1720,7 +1886,7 @@ function returnFocus(dialog) {
   const target = opener.isConnected ? opener : key ? document.querySelector('[data-focus="' + key + '"]') : null;
   if (target) target.focus();
 }
-for (const id of ["editor", "ask", "rc-photo"]) $(id).addEventListener("close", () => returnFocus($(id)));
+for (const id of ["editor", "series-form", "ask", "choice", "rc-photo"]) $(id).addEventListener("close", () => returnFocus($(id)));
 // Pregunta antes de borrar, en una ventana de la propia página (no el aviso genérico del navegador).
 function ask(message, label, calm) {
   return new Promise(resolve => {
@@ -1735,6 +1901,60 @@ function ask(message, label, calm) {
     dialog.onclick = event => { if (event.target === dialog) finish(false); };  // Toque fuera de la ventana.
     openDialog(dialog, null, $("ask-no"));
   });
+}
+// Pregunta con opciones (RF-33, RF-38, RF-53): cada opción es [valor, texto, clase, etiqueta accesible]; devuelve el valor elegido o
+// null si se cierra (✕, Escape, tocar fuera o la opción con valor null). El foco entra por «No» si existe y, si no, por la primera opción.
+function choose(message, options) {
+  return new Promise(resolve => {
+    const dialog = $("choice"), box = $("choice-actions");
+    $("choice-text").textContent = message;
+    box.replaceChildren();
+    const finish = value => { dialog.onclose = null; if (dialog.open) dialog.close(); resolve(value); };
+    const buttons = options.map(([value, label, cls, aria]) => {
+      const b = text("button", cls, label);
+      b.type = "button";
+      b.setAttribute("aria-label", aria);
+      b.onclick = () => finish(value);
+      box.append(b);
+      return [value, b];
+    });
+    $("choice-close").onclick = () => finish(null);
+    dialog.onclose = () => resolve(null);  // Escape.
+    dialog.onclick = event => { if (event.target === dialog) finish(null); };  // Toque fuera de la ventana.
+    const first = (buttons.find(([value]) => value === null) || buttons[0])[1];
+    openDialog(dialog, null, first);
+  });
+}
+// La serie de una copia pendiente (null si no es copia de una serie que exista); la función apagada no se ve como serie en las marcas, pero sí aquí.
+function seriesOf(t) {
+  const info = lastTasks && lastTasks.recurring;
+  if (!info || t.series_id === null || t.series_id === undefined || t.parent_id !== null) return null;
+  return (info.series || []).find(x => x.id === t.series_id) || null;
+}
+// Con la función encendida y la serie en curso, cancelar o cambiar la copia pregunta; si no, se hace como «Solo esta vez» sin preguntar.
+const asksAboutSeries = s => !!s && !!lastTasks.recurring.enabled && !s.paused;
+// RF-67: una acción sobre una copia que ya cambió dice «Esa tarea ya cambió» en el aviso y vuelve a leer las tareas.
+function lateAction(e) {
+  if (!e || typeof e.message !== "string" || !e.message.startsWith("Esa tarea ya cambió")) return false;
+  toast(e.message);
+  loadTasks(true);
+  closeEditor();
+  return true;
+}
+// RF-39, RF-65: tras una pregunta sin botones (`awaits`), a los 2 minutos se avisa de que no se hizo nada; una respuesta nueva reinicia la espera.
+const QUESTION_MS = 120000;
+let questionTimer = 0;
+function watchQuestion(awaits) {
+  clearTimeout(questionTimer);
+  questionTimer = 0;
+  if (!awaits) return;
+  questionTimer = setTimeout(async () => {
+    questionTimer = 0;
+    try {
+      const result = await send("/tasks", { action: "question_expired" });
+      if (result.message) { toast(result.message); if (currentView() === "tareas") loadTasks(true); }
+    } catch (e) { /* Sin conexión o sesión terminada: la página ya lo avisa en su propio sitio. */ }
+  }, QUESTION_MS);
 }
 let toastTimer = 0;
 function toast(message, undoId, undoAction) {
@@ -1881,6 +2101,7 @@ async function sendOrder(cat, input) {
     const body = { action: "say", text: order };
     if (cat !== null) body.category = cat;
     const data = await send("/tasks", body);
+    watchQuestion(data.awaits);
     let inside = false;
     // El filtro que cuenta es el de ahora, al llegar la respuesta, y solo en la Lista de Tareas (RF-33).
     const view = { state: stateFilter, chip: filter, list: !$("view-tareas").hidden && taskMode !== "calendario" };
@@ -2042,6 +2263,21 @@ function due(ts, nowTs) {
   if (days < 7) return { label: d.toLocaleDateString("es", { weekday: "long" }) + " " + time, cls: "" };
   return { label: date + " " + time, cls: "" };
 }
+// El día de una copia con solo el día: «hoy», «mañana», «ayer» o «jue 12 nov» (sin hora).
+function dayName(ts, nowTs) {
+  const d = new Date(ts * 1000), now = new Date(nowTs * 1000);
+  const days = Math.round((dayStart(d) - dayStart(now)) / 86400000);
+  if (days === 0) return "hoy";
+  if (days === 1) return "mañana";
+  if (days === -1) return "ayer";
+  return d.toLocaleDateString("es", { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
+}
+// Vence al terminar su día: antes de eso no sale vencida.
+function dueDay(ts, nowTs) {
+  if (!ts) return { label: "Sin fecha", cls: "" };
+  if (ts + 86399 < nowTs) return { label: "Vencida · " + new Date(ts * 1000).toLocaleDateString("es", { weekday: "short", day: "numeric", month: "short" }).replace(",", ""), cls: "overdue" };
+  return { label: capitalize(dayName(ts, nowTs)), cls: dayStart(new Date(ts * 1000)) === dayStart(new Date(nowTs * 1000)) ? "today" : "" };
+}
 function moment(ts, nowTs) {
   const d = new Date(ts * 1000), now = new Date(nowTs * 1000);
   const time = d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
@@ -2057,7 +2293,16 @@ function deadline(ts, nowTs) {
   if (ts < nowTs) return { label: "Venció " + moment(ts, nowTs), cls: "overdue" };
   return { label: "Vence " + moment(ts, nowTs), cls: today ? "today" : "" };
 }
-const overdueFrom = t => t.deadline_at || t.due_at || null;
+// Desde cuándo está vencida: su vencimiento; si no, su inicio (el final de su día, si es una copia sin hora).
+const overdueFrom = t => t.deadline_at || (t.due_at ? (t.all_day ? t.due_at + 86399 : t.due_at) : null);
+// La marca de una tarea de una serie: «🔁 cada 5 días» si sigue abierta, solo «🔁» si ya terminó; nada si se desvinculó o la función está apagada.
+function seriesMark(t, finished) {
+  const info = lastTasks && lastTasks.recurring;
+  if (!info || !info.enabled || t.series_id === null || t.series_id === undefined) return null;
+  const s = (info.series || []).find(x => x.id === t.series_id);
+  if (!s) return finished ? "🔁" : null;
+  return finished ? "🔁" : "🔁 " + s.interval_text;
+}
 const firstDate = t => t.due_at || t.deadline_at || Infinity;
 function sortTasks(a, b) {
   const da = firstDate(a), db = firstDate(b);
@@ -2067,15 +2312,17 @@ function metaLine(t, nowTs, compact) {
   const meta = text("div", "meta", "");
   if (!compact) meta.append(text("span", "", "#" + t.id));
   if (t.deadline_at) {
-    if (t.due_at) meta.append(text("span", "due", "Inicio " + moment(t.due_at, nowTs)));
+    if (t.due_at) meta.append(text("span", "due", "Inicio " + (t.all_day ? dayName(t.due_at, nowTs) : moment(t.due_at, nowTs))));
     const v = deadline(t.deadline_at, nowTs);
     meta.append(text("span", "due " + v.cls, v.label));
   } else {
-    const d = due(t.due_at, nowTs);
+    const d = t.all_day ? dueDay(t.due_at, nowTs) : due(t.due_at, nowTs);
     meta.append(text("span", "due " + d.cls, d.label));
   }
   if (t.urgency === "alta") meta.append(text("span", "tag alta", "Urgente"));
   else if (!compact && t.urgency === "baja") meta.append(text("span", "tag", "Baja"));
+  const mark = seriesMark(t, false);
+  if (mark) meta.append(text("span", "tag", mark));
   if (t.repeat_minutes) meta.append(text("span", "tag", "🔔 " + interval(t.repeat_minutes)));
   return meta;
 }
@@ -2142,6 +2389,9 @@ function stamp(ts) {
   return d.toLocaleDateString("es", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) + ", " +
     d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
 }
+function stampDay(ts) {
+  return new Date(ts * 1000).toLocaleDateString("es", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
 function finishedRow(t, steps) {
   const done = t.status === "done";
   const row = text("div", "task ended", "");  // Terminada o cancelada: título tachado, además de su etiqueta.
@@ -2157,9 +2407,11 @@ function finishedRow(t, steps) {
   }
   const info = text("div", "meta", "");
   info.append(text("span", "", "Urgencia " + t.urgency));
-  info.append(text("span", "", t.due_at ? "Inicio " + stamp(t.due_at) : "Sin fecha de inicio"));
+  info.append(text("span", "", t.due_at ? "Inicio " + (t.all_day ? stampDay(t.due_at) : stamp(t.due_at)) : "Sin fecha de inicio"));
   if (t.deadline_at) info.append(text("span", "", "Vencía " + stamp(t.deadline_at)));
   if (t.repeat_minutes) info.append(text("span", "tag", "🔔 " + interval(t.repeat_minutes)));
+  const mark = seriesMark(t, true);
+  if (mark) info.append(text("span", "tag", mark));
   main.append(meta, info);
   if (steps.length) {
     const list = text("ul", "steps", "");
@@ -2243,12 +2495,14 @@ function stateMatcher(data) {
   const finishedRoots = finished.filter(t => t.parent_id === null || (!finishedIds.has(t.parent_id) && !ids.has(t.parent_id)));
   const todayEnd = dayStart(new Date(nowTs * 1000)) / 1000 + 86400;
   const inToday = ts => ts && ts >= nowTs && ts < todayEnd;
+  // Una copia con solo el día empieza hoy si su día es hoy, aunque su 00:00 ya pasó.
+  const startsToday = t => t.all_day ? !!t.due_at && t.due_at >= todayEnd - 86400 && t.due_at < todayEnd : inToday(t.due_at);
   const isOverdue = t => !!overdueFrom(t) && overdueFrom(t) < nowTs;
   const MATCH = {
     pendientes: () => true,
     urgentes: t => t.urgency === "alta",
     vencidas: isOverdue,
-    hoy: t => !isOverdue(t) && (inToday(t.due_at) || inToday(t.deadline_at)),
+    hoy: t => !isOverdue(t) && (startsToday(t) || inToday(t.deadline_at)),
   };
   // Una tarea entra en un estado si ella o alguno de sus pasos pendientes lo cumple.
   const rootsIn = state => roots.filter(r => [r, ...stepsOf(r.id).filter(s => s.status === "pending")].some(MATCH[state]));
@@ -2265,6 +2519,93 @@ function hiddenByFilter(data, createdIds, state, chip) {
     return !root || !shown.has(root.id);
   });
 }
+/* ---------- Recurrentes (spec 003) ---------- */
+let recClosed = false;  // La sección minimizada se recuerda en este navegador.
+try { recClosed = localStorage.getItem("hermes-recurring-closed") === "1"; } catch {}
+let recFocus = "";  // El control que se acaba de pulsar: tras repintar, el foco vuelve a su copia (data-focus).
+let openSeriesForm = null;  // Lo define el formulario de la serie; sin él, «Nueva» y el título no abren nada.
+const recIcon = id => $(id).content.firstElementChild.cloneNode(true);
+function renderRecurring(data) {
+  const box = $("recurring");
+  const info = data.recurring;
+  if (!info || !info.enabled) { box.hidden = true; box.replaceChildren(); return; }  // Interruptor apagado: la sección no se ve.
+  const active = document.activeElement;
+  const key = active && active.dataset && active.dataset.focus && box.contains(active) ? active.dataset.focus : recFocus;
+  recFocus = "";
+  const series = info.series || [];  // Ya vienen en orden: en curso por próxima aparición, luego las pausadas y por título.
+  box.hidden = false;
+  box.classList.toggle("closed", recClosed);
+  box.replaceChildren();
+  const head = text("div", "group-head split", "");
+  const toggle = text("button", "group-toggle", "");
+  toggle.type = "button";
+  toggle.setAttribute("aria-expanded", String(!recClosed));
+  toggle.setAttribute("aria-label", (recClosed ? "Mostrar" : "Minimizar") + " las tareas recurrentes");
+  toggle.dataset.focus = "rec-toggle";
+  toggle.onclick = () => {
+    recClosed = !recClosed;
+    try { localStorage.setItem("hermes-recurring-closed", recClosed ? "1" : "0"); } catch {}
+    recFocus = "rec-toggle";
+    renderRecurring(lastTasks);
+  };
+  toggle.append(text("span", "name", "Recurrentes"), text("em", "", series.length + (series.length === 1 ? " serie" : " series")), text("span", "chev", ""));
+  const add = text("button", "ghost rec-new", "");
+  add.type = "button";
+  add.setAttribute("aria-label", "Nueva tarea recurrente");
+  add.dataset.focus = "new-series";
+  add.append(recIcon("add-icon"), text("span", "", "Nueva"));
+  add.onclick = () => { if (openSeriesForm) openSeriesForm(null, add); };
+  head.append(toggle, add);
+  box.append(head);
+  if (!recClosed) {
+    if (!series.length) {
+      const empty = text("div", "empty-state", "");
+      empty.append(text("b", "", "Todavía no tienes tareas recurrentes."), text("span", "", "Escribe, por ejemplo, «cada lunes sacar la basura», o crea una con Nueva."));
+      box.append(empty);
+    } else {
+      const list = text("ul", "rec-list", "");
+      for (const s of series) {
+        const row = text("li", "rec-row" + (s.paused ? " paused" : ""), "");
+        const glyph = text("span", "rec-glyph", "");
+        glyph.append(recIcon(s.paused ? "rec-pause-icon" : "rec-loop-icon"));
+        const main = text("div", "rec-main", "");
+        const title = text("button", "task-title linkish", "");
+        title.type = "button";
+        title.append(text("span", "", s.title));
+        title.setAttribute("aria-label", "Editar serie " + s.title);
+        title.dataset.focus = "s" + s.id;
+        title.onclick = () => { if (openSeriesForm) openSeriesForm(s, title); };
+        const meta = text("div", "rec-meta", "");
+        const dot = text("span", "dot", ""); dot.style.setProperty("--cat", catColor(s.category));
+        meta.append(dot, text("span", "", s.category + " · " + s.interval_text + " · " + s.mode_text));
+        main.append(title, meta);
+        if (s.state_text) main.append(text("div", "rec-state", s.state_text));
+        const pause = text("button", "icon-btn rec-pause", "");
+        const label = (s.paused ? "Reanudar serie " : "Pausar serie ") + s.title;
+        pause.type = "button";
+        pause.setAttribute("aria-label", label);
+        pause.title = label;
+        pause.dataset.focus = "pause:s" + s.id;
+        pause.append(recIcon(s.paused ? "rec-play-icon" : "rec-pause-icon"));
+        pause.onclick = async () => {
+          if (pause.getAttribute("aria-busy")) return;
+          pause.setAttribute("aria-busy", "true");
+          recFocus = "pause:s" + s.id;
+          try { toast((await taskAction({ action: s.paused ? "series_resume" : "series_pause", id: s.id })).message); }
+          catch (err) { toast(err.message); }
+          pause.removeAttribute("aria-busy");
+        };
+        row.append(glyph, main, pause);
+        list.append(row);
+      }
+      box.append(list);
+    }
+  }
+  if (key) {
+    const again = [...box.querySelectorAll("[data-focus]")].find(e => e.dataset.focus === key);
+    if (again) again.focus({ preventScroll: true });
+  }
+}
 function renderTasks(data) {
   const { nowTs, pending, roots, finished, finishedRoots, stepsOf, rootsIn } = stateMatcher(data);
   $("s-pending").textContent = roots.length;
@@ -2278,6 +2619,7 @@ function renderTasks(data) {
   $("s-finished").textContent = finishedRoots.length;
   document.querySelectorAll("#stats .stat").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.state === stateFilter)));
   $("view-tareas").setAttribute("aria-busy", "false");  // Ya hay datos: se quitan el esqueleto y el anuncio de carga.
+  renderRecurring(data);  // Va aparte de la lista: no cuenta en los contadores ni en los filtros.
   $("updated").textContent = "Actualizado " + new Date(nowTs * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
 
   const ended = stateFilter === "terminadas";
@@ -2397,6 +2739,7 @@ function toLocalInput(ts) {
   const d = new Date(ts * 1000);
   return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
 }
+function toDayInput(ts) { return ts ? toLocalInput(ts).slice(0, 10) : ""; }  // Solo el día, para el «Inicio» de una copia sin hora.
 function findPending(id) { return lastTasks ? (lastTasks.pending || []).find(t => t.id === id) : null; }
 function stepsFor(id) {
   return [...(lastTasks.pending || []), ...(lastTasks.done_steps || [])].filter(t => t.parent_id === id).sort((a, b) => a.id - b.id);
@@ -2431,7 +2774,8 @@ function openEditor(id, from) {
   if (t.repeat_minutes && !repeats.some(([m]) => m === t.repeat_minutes)) repeats.push([t.repeat_minutes, "Insistir cada " + t.repeat_minutes + " min"]);
   fillSelect($("ed-repeat"), repeats, t.repeat_minutes || 0);
   document.querySelectorAll('input[name="ed-urgency"]').forEach(r => r.checked = r.value === t.urgency);
-  $("ed-due").value = toLocalInput(t.due_at);
+  $("ed-due").type = t.all_day ? "date" : "datetime-local";  // Una copia con solo el día no tiene hora que cambiar.
+  $("ed-due").value = t.all_day ? toDayInput(t.due_at) : toLocalInput(t.due_at);
   $("ed-deadline").value = toLocalInput(t.deadline_at);
   $("ed-steps-box").hidden = !!parent;
   $("ed-done").textContent = parent ? "✓ Marcar paso como hecho" : "✓ Marcar como hecha";
@@ -2503,13 +2847,31 @@ $("ed-form").addEventListener("submit", e => {
       if (value && !Number.isFinite(ts)) throw new Error("Fecha de " + label + " inválida.");
       body[field] = ts;
     };
-    readDate("ed-due", t.due_at, "due_at", "inicio");
+    if (t.all_day) {
+      const value = $("ed-due").value;
+      if (value !== toDayInput(t.due_at)) {
+        if (value) body.due_day = value; else body.due_at = null;
+      }
+    } else readDate("ed-due", t.due_at, "due_at", "inicio");
     readDate("ed-deadline", t.deadline_at, "deadline_at", "vencimiento");
-    const start = "due_at" in body ? body.due_at : t.due_at, end = "deadline_at" in body ? body.deadline_at : t.deadline_at;
+    const day = "due_day" in body ? body.due_day.split("-").map(Number) : null;
+    const start = day ? Math.floor(new Date(day[0], day[1] - 1, day[2]).getTime() / 1000) : "due_at" in body ? body.due_at : t.due_at, end = "deadline_at" in body ? body.deadline_at : t.deadline_at;
     if (start && end && end < start) throw new Error("El vencimiento tiene que ser después del inicio.");
     const repeat = Number($("ed-repeat").value) || null;
     if (repeat !== (t.repeat_minutes || null)) body.repeat_minutes = repeat;
-    if (Object.keys(body).length > 2) toast((await taskAction(body)).message);
+    if (Object.keys(body).length > 2) {
+      // RF-38: en una copia activa, cambiar el título, la categoría, la urgencia o Insistir pregunta si va solo a esta vez o también a las próximas.
+      const series = seriesOf(t);
+      if (asksAboutSeries(series) && ["title", "category", "urgency", "repeat_minutes"].some(field => field in body)) {
+        const scope = await choose("«" + t.title + "» es recurrente. ¿Guardo el cambio solo esta vez o también las próximas?", [
+          ["once", "Solo esta vez", "ghost", "Guardar el cambio de «" + t.title + "» solo en esta tarea"],
+          ["forward", "También las próximas", "primary", "Guardar el cambio de «" + t.title + "» también en las próximas"]
+        ]);
+        if (!scope) return;  // Sin elegir no se guarda nada y el editor sigue abierto.
+        body.scope = scope;
+      }
+      try { toast((await taskAction(body)).message); } catch (e) { if (lateAction(e)) return; throw e; }
+    }
     closeEditor();
   });
 });
@@ -2523,6 +2885,23 @@ $("ed-delete").onclick = () => editorRun(async () => {
   if (!t) return;
   const steps = stepsFor(t.id).filter(s => s.status !== "done").length;
   const extra = steps ? " También se borrarán sus " + steps + " pasos pendientes." : "";
+  const series = seriesOf(t);
+  if (series) {  // RF-33: una copia de una serie se cancela, nunca se borra; queda en Terminadas.
+    let scope = "once";
+    if (asksAboutSeries(series)) {
+      scope = await choose("«" + t.title + "» es recurrente (🔁 " + series.interval_text + "). ¿La cancelo solo esta vez o para siempre?", [
+        ["once", "Solo esta vez", "ghost", "Cancelar «" + t.title + "» solo esta vez"],
+        ["forever", "Para siempre", "danger", "Cancelar «" + t.title + "» para siempre"],
+        [null, "No", "ghost", "No cancelar «" + t.title + "»"]
+      ]);
+      if (!scope) return;
+    } else if (!await ask("¿Cancelar «" + t.title + "»? Quedará en Terminadas.", "Cancelar tarea")) return;
+    try {
+      const result = await taskAction({ action: "copy_cancel", id: t.id, scope });
+      toast(result.message, scope === "forever" ? 0 : t.id);  // Cancelar una serie para siempre no se deshace desde el aviso.
+    } catch (e) { if (lateAction(e)) return; throw e; }
+    return;
+  }
   if (!await ask("¿Borrar «" + t.title + "»? Dejará de aparecer en la página." + extra)) return;
   toast((await taskAction({ action: "delete", id: t.id })).message, t.id, "restore");
 });
@@ -2536,6 +2915,212 @@ function addStep() {
 }
 $("ed-add-step").onclick = addStep;
 $("ed-new-step").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addStep(); } });
+
+/* ---------- Formulario de la serie (spec 003) ---------- */
+// Intervalos admitidos: [mínimo, máximo, unidad en plural, unidad en singular]; son los mismos que valida el servidor.
+const SF_LIMITS = { days: [1, 365, "días", "día"], weeks: [1, 52, "semanas", "semana"], weekdays: [1, 52, "semanas", "semana"], monthday: [1, 12, "meses", "mes"] };
+const SF_MAX_STEPS = 15;
+// Cada campo del servidor: [control con el borde, a quién va el foco, dónde se escribe el error]. Van en el orden de la pantalla.
+const SF_FIELDS = {
+  title: ["sf-title", "#sf-title", "sf-err-title"],
+  category: ["sf-category", "#sf-category", "sf-err-category"],
+  repeat_minutes: ["sf-repeat", "#sf-repeat", "sf-err-repeat"],
+  urgency: ["sf-urgency", 'input[name="sf-urgency"]:checked', "sf-err-urgency"],
+  kind: ["sf-kind", "#sf-kind", "sf-err-kind"],
+  weekdays: ["sf-days", ".sf-day", "sf-err-weekdays"],
+  month_day: ["sf-month-day", "#sf-month-day", "sf-err-month-day"],
+  every: ["sf-every", "#sf-every", "sf-err-every"],
+  mode: ["sf-mode", 'input[name="sf-mode"]:checked', "sf-err-mode"],
+  remind_at: ["sf-remind", "#sf-remind", "sf-err-remind"],
+  deadline_days: ["sf-deadline", "#sf-deadline", "sf-err-deadline"],
+  steps: ["sf-new-step", "#sf-new-step", "sf-err-steps"],
+};
+let sfSeries = null;  // La serie que se edita (null = una nueva).
+let sfSteps = [];     // Los pasos de la plantilla, tal como van a guardarse.
+let sfMode = "completion";  // El modo que eligió el usuario; en días de la semana y día del mes el modo va siempre en «fecha fija».
+const sfDays = () => [...document.querySelectorAll(".sf-day")];
+function sfClear(field) {
+  const [ctl, , err] = SF_FIELDS[field];
+  $(ctl).removeAttribute("aria-invalid");
+  $(err).textContent = "";
+}
+function sfClearAll() {
+  Object.keys(SF_FIELDS).forEach(sfClear);
+  $("sf-error").textContent = "";
+}
+function sfSetError(field, message) {
+  $(SF_FIELDS[field][0]).setAttribute("aria-invalid", "true");
+  $(SF_FIELDS[field][2]).textContent = message;
+}
+// Marca los campos con problema y lleva el foco al primero en el orden de la pantalla (RF-59).
+function sfShowErrors(errors) {
+  sfClearAll();
+  errors.forEach(([field, message]) => sfSetError(field, message));
+  const first = Object.keys(SF_FIELDS).find(field => errors.some(([f]) => f === field));
+  const target = first && (document.querySelector(SF_FIELDS[first][1]) || $(SF_FIELDS[first][0]));
+  if (target) target.focus();
+}
+// Lo que cambia con el tipo de intervalo: los días, el día del mes, la unidad y si el modo se puede elegir.
+function sfSync() {
+  const kind = $("sf-kind").value;
+  const [low, high, plural, singular] = SF_LIMITS[kind];
+  $("sf-days").hidden = kind !== "weekdays";
+  $("sf-month-row").hidden = kind !== "monthday";
+  const every = $("sf-every");
+  every.min = low; every.max = high;
+  every.setAttribute("aria-label", "Número de " + plural);
+  $("sf-every-unit").textContent = Number(every.value) === 1 ? singular : plural;
+  const free = kind === "days" || kind === "weeks";
+  document.querySelector('input[name="sf-mode"][value="completion"]').disabled = !free;
+  $("sf-mode-help").hidden = free;
+  document.querySelectorAll('input[name="sf-mode"]').forEach(r => { r.checked = r.value === (free ? sfMode : "fixed"); });
+}
+function sfRenderSteps() {
+  const list = $("sf-steps"); list.replaceChildren();
+  if (!sfSteps.length) list.append(text("li", "empty", "Sin pasos. Agrega uno abajo."));
+  sfSteps.forEach((step, index) => {
+    const li = text("li", "", "");
+    const del = text("button", "icon-btn", "✕");
+    del.type = "button";
+    del.setAttribute("aria-label", "Quitar paso: " + step);
+    del.title = "Quitar paso";
+    del.onclick = () => {
+      sfSteps.splice(index, 1);
+      sfClear("steps");
+      sfRenderSteps();
+      const next = $("sf-steps").querySelectorAll(".icon-btn");
+      (next[Math.min(index, next.length - 1)] || $("sf-new-step")).focus();
+    };
+    li.append(text("span", "sf-step", step), del);
+    list.append(li);
+  });
+}
+function sfAddStep() {
+  const input = $("sf-new-step"), title = input.value.trim();
+  if (!title) return;
+  if (sfSteps.length >= SF_MAX_STEPS) { sfSetError("steps", "Máximo " + SF_MAX_STEPS + " pasos."); return; }
+  sfSteps.push(title);
+  input.value = "";
+  sfClear("steps");
+  sfRenderSteps();
+}
+// Lee el formulario: lo que se envía y, en el orden de la pantalla, lo que falta o está fuera de rango.
+function sfRead() {
+  const errors = [];
+  const title = $("sf-title").value.trim();
+  if (!title) errors.push(["title", "Escribe el título de la serie."]);
+  const kind = $("sf-kind").value;
+  const [low, high, plural] = SF_LIMITS[kind];
+  const days = kind === "weekdays" ? sfDays().filter(b => b.getAttribute("aria-pressed") === "true").map(b => Number(b.dataset.day)) : [];
+  if (kind === "weekdays" && !days.length) errors.push(["weekdays", "Marca al menos un día de la semana."]);
+  const monthDay = $("sf-month-day").value.trim();
+  if (kind === "monthday" && !(/^\\d+$/.test(monthDay) && Number(monthDay) >= 1 && Number(monthDay) <= 31)) errors.push(["month_day", "Elige el día del mes, del 1 al 31."]);
+  const every = $("sf-every").value.trim();
+  if (!(/^\\d+$/.test(every) && Number(every) >= low && Number(every) <= high)) errors.push(["every", "Elige de " + low + " a " + high + " " + plural + "."]);
+  const deadline = $("sf-deadline").value.trim();
+  if (deadline !== "" && !(/^\\d+$/.test(deadline) && Number(deadline) <= 30)) errors.push(["deadline_days", "La fecha límite va de 0 a 30 días después de aparecer."]);
+  const free = kind === "days" || kind === "weeks";
+  const mode = free ? (document.querySelector('input[name="sf-mode"]:checked') || { value: "completion" }).value : "fixed";
+  const body = {
+    action: sfSeries ? "series_update" : "series_create", title, category: $("sf-category").value,
+    urgency: document.querySelector('input[name="sf-urgency"]:checked').value, steps: sfSteps.slice(), kind,
+    every: Number(every), weekdays: days, month_day: kind === "monthday" ? Number(monthDay) : null, mode,
+    remind_at: $("sf-remind").value || null, deadline_days: deadline === "" ? null : Number(deadline),
+    repeat_minutes: Number($("sf-repeat").value) || null,
+  };
+  if (sfSeries) body.id = sfSeries.id;
+  return { body, errors };
+}
+// Un error del servidor se ubica por su campo (RF-59); si no es de un campo, va en la línea general.
+function sfServerError(err) {
+  if (err.field && SF_FIELDS[err.field]) sfShowErrors([[err.field, err.message]]);
+  else $("sf-error").textContent = err.message;
+}
+async function sfRun(work, busy) {
+  const dialog = $("series-form");
+  const before = document.activeElement;
+  const buttons = [...$("sf-form").querySelectorAll("button")];
+  buttons.forEach(b => b.disabled = true);
+  busy.setAttribute("aria-busy", "true");
+  $("sf-error").textContent = "";
+  try { await work(); } catch (err) { sfServerError(err); }
+  busy.removeAttribute("aria-busy");
+  buttons.forEach(b => b.disabled = false);
+  // Un botón desactivado no recibe el foco: si la ventana sigue abierta sin foco dentro, vuelve al control de antes.
+  if (dialog.open && !dialog.contains(document.activeElement) && before && before.isConnected) before.focus();
+}
+function closeSeriesForm() { if ($("series-form").open) $("series-form").close(); }
+openSeriesForm = (series, from) => {
+  sfSeries = series;
+  sfSteps = series ? series.steps.slice() : [];
+  sfMode = series ? series.mode : "completion";
+  $("sf-heading").textContent = series ? "Editar recurrente" : "Nueva tarea recurrente";
+  $("sf-title").value = series ? series.title : "";
+  const categories = [...new Set([...(lastTasks.categories || []), "personal", ...(series ? [series.category] : [])])];
+  fillSelect($("sf-category"), categories.map(c => [c, capitalize(c)]), series ? series.category : "personal");
+  const repeat = series && series.repeat_minutes ? series.repeat_minutes : 0;
+  const repeats = REPEATS.slice();
+  if (repeat && !repeats.some(([m]) => m === repeat)) repeats.push([repeat, "Insistir cada " + repeat + " min"]);
+  fillSelect($("sf-repeat"), repeats, repeat);
+  document.querySelectorAll('input[name="sf-urgency"]').forEach(r => { r.checked = r.value === (series ? series.urgency : "media"); });
+  $("sf-kind").value = series ? series.kind : "days";
+  $("sf-every").value = series ? String(series.every) : "";
+  $("sf-month-day").value = series && series.month_day ? String(series.month_day) : "";
+  sfDays().forEach(b => b.setAttribute("aria-label", DT_DAYS[(Number(b.dataset.day) + 1) % 7]));  // lunes = 0 aquí y 1 en DT_DAYS.
+  sfDays().forEach(b => b.setAttribute("aria-pressed", String(!!series && series.weekdays.includes(Number(b.dataset.day)))));
+  $("sf-remind").value = series && series.remind_at ? series.remind_at : "";
+  $("sf-deadline").value = series && series.deadline_days !== null ? String(series.deadline_days) : "";
+  $("sf-new-step").value = "";
+  $("sf-delete").hidden = !series;
+  sfClearAll();
+  sfSync();
+  sfRenderSteps();
+  openDialog($("series-form"), from);
+};
+$("sf-close").onclick = closeSeriesForm;
+$("series-form").addEventListener("click", e => { if (e.target === $("series-form")) closeSeriesForm(); });
+$("sf-kind").addEventListener("change", () => {
+  ["kind", "weekdays", "month_day", "every", "mode"].forEach(sfClear);
+  sfSync();
+});
+$("sf-every").addEventListener("input", sfSync);
+document.querySelectorAll('input[name="sf-mode"]').forEach(r => r.addEventListener("change", () => { sfMode = r.value; sfClear("mode"); }));
+sfDays().forEach(b => b.onclick = () => {
+  b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
+  sfClear("weekdays");
+});
+// Al corregir un campo con error, su aviso se quita.
+$("sf-form").addEventListener("input", e => {
+  const field = Object.keys(SF_FIELDS).find(f => SF_FIELDS[f][0] === e.target.id);
+  if (field && e.target.getAttribute("aria-invalid") === "true") sfClear(field);
+});
+document.querySelectorAll('input[name="sf-urgency"]').forEach(r => r.addEventListener("change", () => sfClear("urgency")));
+$("sf-noremind").onclick = () => { $("sf-remind").value = ""; sfClear("remind_at"); };
+$("sf-nodeadline").onclick = () => { $("sf-deadline").value = ""; sfClear("deadline_days"); };
+$("sf-add-step").onclick = sfAddStep;
+$("sf-new-step").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); sfAddStep(); } });
+$("sf-form").addEventListener("submit", e => {
+  e.preventDefault();
+  if ($("sf-save").getAttribute("aria-busy")) return;
+  const { body, errors } = sfRead();
+  if (errors.length) { sfShowErrors(errors); return; }
+  sfClearAll();
+  sfRun(async () => {
+    toast((await taskAction(body)).message);
+    closeSeriesForm();
+  }, $("sf-save"));
+});
+$("sf-delete").onclick = async () => {
+  const series = sfSeries;
+  if (!series) return;
+  if (!await ask("¿Borrar la serie «" + series.title + "»? No saldrán más copias; la que esté pendiente se queda como tarea normal.")) return;
+  sfRun(async () => {
+    const result = await taskAction({ action: "series_delete", id: series.id });
+    $("series-form")._opener = document.querySelector('[data-focus="new-series"]');  // La fila ya no existe: el foco vuelve a «Nueva».
+    toast(result.message);
+    closeSeriesForm();
+  }, $("sf-delete"));
+};
 
 /* ---------- En vivo ---------- */
 const STATES = {
@@ -2814,6 +3399,7 @@ async function talkSend() {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "No se pudo atender la orden.");
     talkShow(data.heard, data.reply);
+    watchQuestion(data.awaits);
     if (currentView() === "tareas") loadTasks(true);
     if (data.audio) await talkPlay(data.audio).catch(() => {});
   } catch (e) {

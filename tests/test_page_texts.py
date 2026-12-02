@@ -77,6 +77,47 @@ TEXTOS_SPEC_003: set[str] = {
     "Insistir cada 15 min", "Insistir cada 30 min", "Insistir cada hora", "Insistir cada 2 h", "Insistir cada 3 h",
     "Insistir cada 4 h", "Insistir cada 6 h", "Insistir cada 12 h", "Insistir una vez al día",  # T5: opciones del selector.
     "Insistir cada ",  # T5: opción de un intervalo poco común («Insistir cada <N> min»).
+    # T20: sección Recurrentes de Tareas (plan 6.3 y 6.6).
+    "Recurrentes",  # Título de la sección, en el botón de minimizar.
+    " serie", " series",  # Contador de la cabecera («3 series»).
+    "Nueva",  # Botón de la cabecera (todavía sin formulario).
+    "Nueva tarea recurrente",  # Etiqueta accesible de «Nueva».
+    " las tareas recurrentes",  # Etiqueta accesible del botón de minimizar («Minimizar las tareas recurrentes»).
+    "Editar serie ",  # Etiqueta accesible del título de cada fila («Editar serie <título>»).
+    "Pausar serie ", "Reanudar serie ",  # Etiquetas accesibles del botón de pausa de cada fila.
+    "Todavía no tienes tareas recurrentes.",  # Estado vacío (RF-47).
+    "Escribe, por ejemplo, «cada lunes sacar la basura», o crea una con Nueva.",
+    # T21: formulario de la serie (plan 6.3 y 6.6).
+    "Editar recurrente",  # Cabecera al editar («Nueva tarea recurrente» al crear, ya registrada).
+    "Cada cuánto",  # Leyenda del intervalo.
+    "Tipo de intervalo",  # Etiqueta accesible del selector del tipo.
+    "Cada N días", "Cada N semanas", "Días de la semana", "Un día del mes",  # Opciones del tipo.
+    "Cada", "días", "día",  # Antes del número y su unidad («Cada 5 días»).
+    "Número de ",  # Etiqueta accesible del número («Número de días»).
+    "Día", "Día del mes",  # Campo del día del mes y su etiqueta accesible.
+    "L", "M", "X", "J", "V", "S", "D",  # Botones de los días de la semana.
+    "Modo", "Desde que se completa", "Fecha fija",  # Modo de la serie.
+    "Estos intervalos van siempre en fecha fija.",  # Ayuda cuando el modo no se elige.
+    "Hora de aviso", "Sin hora", "Sin hora, sale en el resumen de la mañana.",
+    "Fecha límite", "días después de aparecer", "Sin fecha límite",
+    "Quitar paso: ", "Quitar paso",  # Etiqueta accesible y título del botón de cada paso.
+    "Borrar serie", "Guardar",
+    "¿Borrar la serie «", "»? No saldrán más copias; la que esté pendiente se queda como tarea normal.",
+    # Errores de campo que la página comprueba antes de enviar (los mismos que el servidor).
+    "Escribe el título de la serie.", "Marca al menos un día de la semana.",
+    "Elige el día del mes, del 1 al 31.", "Elige de ", " a ", "Máximo ", " pasos.",
+    "La fecha límite va de 0 a 30 días después de aparecer.",
+    # T22: copia con solo el día («Hoy», «Mañana», «jue 12 nov») y marcas 🔁.
+    "mañana",  # Día de una copia sin hora; con mayúscula inicial sale «Mañana».
+    # T23: diálogo de elección al cancelar una copia o guardar un cambio de plantilla (plan 5.4 y 6.9).
+    "» es recurrente (🔁 ", "). ¿La cancelo solo esta vez o para siempre?",  # Pregunta de cancelar (««X» es recurrente (🔁 cada 5 días). ...»).
+    "» es recurrente. ¿Guardo el cambio solo esta vez o también las próximas?",  # Pregunta del editor.
+    "Solo esta vez", "Para siempre", "También las próximas", "No",  # Botones.
+    "Cancelar «", "» solo esta vez", "» para siempre", "No cancelar «",  # Etiquetas accesibles de cancelar.
+    "Guardar el cambio de «", "» solo en esta tarea", "» también en las próximas",  # Etiquetas accesibles del editor.
+    "Esa tarea ya cambió",  # Aviso de una acción tardía (RF-67).
+    # Corrección de T23: copia de una serie en pausa (o con el interruptor apagado) se cancela, no se borra (RF-33).
+    "¿Cancelar «", "»? Quedará en Terminadas.", "Cancelar tarea",
 }
 
 # Atributos del HTML cuyo texto se ve o se lee en voz alta.
@@ -370,10 +411,81 @@ class PageReferenceTests(unittest.TestCase):
             self.assertIn(value, texts)
         self.assertFalse(TEXTOS_SPEC_003 & (ACCESIBLES | TEXTOS_SPEC_002))
 
+    def test_deleting_a_paused_series_copy_asks_to_cancel(self):
+        """Borrar una copia vinculada sin pregunta de alcance confirma «Cancelar», no «Borrar» (RF-33)."""
+        start = PAGE.index('$("ed-delete").onclick')
+        block = PAGE[start:PAGE.index("function addStep", start)]
+        self.assertIn('"¿Cancelar «" + t.title + "»? Quedará en Terminadas."', block)
+        self.assertIn('"Cancelar tarea"', block)
+        # La confirmación de borrar de hoy sigue para las tareas normales y desvinculadas.
+        self.assertIn('"¿Borrar «" + t.title + "»? Dejará de aparecer en la página." + extra)) return;\n  toast', block)
+
+    def test_recurring_section_sits_below_groups(self):
+        """La sección Recurrentes (T20) va debajo de `#groups`, se oculta y se recuerda minimizada (RF-42, RF-47, RF-50)."""
+        self.assertIn('<section id="recurring"', PAGE)
+        self.assertLess(PAGE.index('id="groups"'), PAGE.index('<section id="recurring"'))
+        for fragment in ('"hermes-recurring-closed"', '"pause:s" + ', '"new-series"', '"series_pause"', '"series_resume"'):
+            self.assertIn(fragment, PAGE)
+
+    def test_series_form_is_a_dialog_with_the_fields_in_plan_order(self):
+        """El formulario de la serie (T21) es un `<dialog>` con los campos en el orden del plan 6.3 (RF-52, RF-53)."""
+        self.assertIn('<dialog id="series-form"', PAGE)
+        order = ["sf-title", "sf-category", "sf-repeat", "sf-urgency", "sf-kind", "sf-days", "sf-month-day", "sf-every",
+                 "sf-mode", "sf-remind", "sf-deadline", "sf-steps", "sf-delete", "sf-save"]
+        positions = [PAGE.index('id="%s"' % name) for name in order]
+        self.assertEqual(positions, sorted(positions))
+        self.assertGreater(positions[0], PAGE.index('<dialog id="series-form"'))
+        for name in ("sf-title", "sf-every", "sf-month-day", "sf-remind", "sf-deadline"):
+            self.assertRegex(PAGE, r'<input[^>]*id="%s"[^>]*aria-describedby="[^"]*sf-err-' % name)
+        self.assertEqual(len(re.findall(r'<button[^>]*class="sf-day"[^>]*data-day="\d"[^>]*aria-pressed="false"', PAGE)), 7)
+        self.assertIn("DT_DAYS[(Number(b.dataset.day) + 1) % 7]", PAGE)  # El nombre completo de cada día, para lectores de pantalla.
+
+    def test_series_form_sends_the_actions_and_shows_server_fields(self):
+        """Crear, guardar y borrar van por `/tasks`; el `field` del servidor llega a la página y el foco vuelve al control (RF-53, RF-59)."""
+        for fragment in ('"series_create"', '"series_update"', '"series_delete"', "openSeriesForm = ", '"aria-invalid"',
+                         '"aria-busy"', "{ field: data.field }", '"series-form", "ask"', 'await ask("¿Borrar la serie «"'):
+            self.assertIn(fragment, PAGE)
+
     def test_insistir_uses_bell_and_not_repeat_icon(self):
         """Insistir lleva 🔔 en la tarjeta y en Terminadas; 🔁 no se usa para Insistir (RF-2)."""
         self.assertEqual(PAGE.count('"🔔 " + interval(t.repeat_minutes)'), 2)
-        self.assertNotIn("🔁", PAGE)
+        self.assertNotRegex(PAGE, r'"🔁[^"]*" \+ interval\(')  # 🔁 es de las series, nunca de Insistir.
+
+    def test_series_mark_in_card_and_finished_rows(self):
+        """«🔁 cada 5 días» en la copia activa y solo «🔁» en Terminadas si sigue vinculada; sin marca si se apagó (RF-48, RF-50)."""
+        self.assertIn("function seriesMark(t, finished)", PAGE)
+        self.assertIn('if (!info || !info.enabled || t.series_id === null || t.series_id === undefined) return null;', PAGE)
+        self.assertIn('return finished ? "🔁" : "🔁 " + s.interval_text;', PAGE)
+        self.assertIn("const mark = seriesMark(t, false);", PAGE)  # metaLine: tarjeta y Atrasadas
+        self.assertIn("const mark = seriesMark(t, true);", PAGE)  # finishedRow: Terminadas
+
+    def test_all_day_copy_shows_only_the_day(self):
+        """La copia con solo el día muestra «Hoy», «Mañana» o «jue 12 nov», vence al final de su día y cuenta en «Para hoy» (RF-18, RF-25)."""
+        for fragment in ("function dueDay(ts, nowTs)", "t.all_day ? t.due_at + 86399 : t.due_at",
+                         "startsToday = t => t.all_day ?", "capitalize(dayName(ts, nowTs))"):
+            self.assertIn(fragment, PAGE)
+
+    def test_editor_start_is_a_date_for_all_day_copies(self):
+        """El «Inicio» de una copia sin hora es de tipo fecha y se guarda con `due_day` (RF-40)."""
+        for fragment in ('$("ed-due").type = t.all_day ? "date" : "datetime-local"', "body.due_day = value", "toDayInput(t.due_at)"):
+            self.assertIn(fragment, PAGE)
+
+    def test_choice_dialog_asks_before_cancelling_or_saving_a_copy(self):
+        """El diálogo `#choice` (T23) pregunta al cancelar una copia (RF-33) y al guardar un cambio de plantilla (RF-38)."""
+        self.assertIn('<dialog id="choice"', PAGE)
+        self.assertRegex(PAGE, r'<dialog id="choice"[^>]*aria-labelledby="choice-text"')
+        self.assertRegex(PAGE, r'<button[^>]*id="choice-close"[^>]*aria-label="Cerrar"')
+        for fragment in ("function choose(message, options)", '"editor", "series-form", "ask", "choice", "rc-photo"',
+                         'action: "copy_cancel"', '"once"', '"forever"', '"forward"', "body.scope = scope",
+                         '["title", "category", "urgency", "repeat_minutes"].some(', "function seriesOf(t)",
+                         "function lateAction(e)", '"Esa tarea ya cambió"'):
+            self.assertIn(fragment, PAGE)
+
+    def test_question_expires_after_two_minutes(self):
+        """Tras `awaits: true` en `say` o `speak`, a los 120 s la página llama a `question_expired` y muestra su texto (RF-39, RF-65)."""
+        for fragment in ("const QUESTION_MS = 120000;", "function watchQuestion(awaits)", 'action: "question_expired"'):
+            self.assertIn(fragment, PAGE)
+        self.assertEqual(PAGE.count("watchQuestion(data.awaits)"), 2)  # sendOrder y talkSend.
 
     def test_tables_are_consistent(self):
         ref = json.loads(REFERENCE.read_text(encoding="utf-8"))

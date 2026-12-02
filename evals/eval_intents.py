@@ -1,6 +1,7 @@
 """Mide qué tan bien interpreta el modelo real frases en español.
 
 Uso: python evals/eval_intents.py [url_de_ollama] [modelo]
+     python evals/eval_intents.py --sin-modelo   (solo la ruta que se decide por código)
 """
 from __future__ import annotations
 
@@ -11,9 +12,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from hermes import recurrence  # noqa: E402
+from hermes.assistant import repeat_in_text  # noqa: E402
+from hermes.bills import Bills  # noqa: E402
 from hermes.config import DEFAULT_CATEGORIES  # noqa: E402
+from hermes.extras import Extras  # noqa: E402
 from hermes.llm import LLMError, OllamaClient  # noqa: E402
-from hermes.store import Task  # noqa: E402
+from hermes.store import Store, Task  # noqa: E402
 
 NOW = datetime(2026, 11, 10, 18, 30).astimezone()  # martes
 PENDING = [
@@ -75,8 +80,92 @@ MEMORY_CASES = [
     ("cómo se llama mi dentista", None, "dentista se llama"),
 ]
 
+# Spec 003 (RF-12, RF-13, RF-63, RF-64, RNF-5): a dónde llega cada frase, con el mismo orden de lectura de Hermes:
+# 1) hábitos (`Extras`), 2) pagos (`Bills`), 3) el modelo, y si crea una tarea, 4) `recurrence.parse` (serie)
+# y 5) la repetición en minutos u horas (Insistir). Las frases son ficticias.
+# (frase, ruta esperada): "habito", "pago", "recurrente", "insistir" o "tarea" (tarea normal, sin repetición).
+ROUTE_CASES = [
+    # Recurrentes (series de días o más).
+    ("todos los días tomar la medicina", "recurrente"),
+    ("pagar la luz el 5 de cada mes", "recurrente"),
+    ("cada quincena revisar el botiquín", "recurrente"),
+    ("martes por medio regar las plantas", "recurrente"),
+    ("dos veces por semana lavar el coche", "recurrente"),  # Sin días: Hermes pregunta cuáles (RF-64).
+    ("todos los días a las 8 tomar la medicina y repítemelo cada 30 minutos", "recurrente"),  # Serie con Insistir.
+    ("cada lunes sacar la basura", "recurrente"),
+    # Insistir (solo minutos u horas, RF-12).
+    ("cada hora estirar las piernas", "insistir"),
+    ("cada 20 minutos recuérdame estirarme", "insistir"),
+    ("recuérdame llamar al taller mañana y repítemelo cada 15 minutos", "insistir"),
+    ("insísteme cada 45 minutos con revisar el horno", "insistir"),
+    # Hábitos (RF-13: el gancho de hábitos va antes que la serie).
+    ("nuevo hábito: leer a las 9 de la noche", "habito"),
+    ("nuevo hábito: estirarse todos los días a las 7 de la mañana", "habito"),
+    ("créame el hábito de tomar agua", "habito"),
+    ("quiero empezar el hábito de caminar todos los días", "habito"),
+    # Pagos (RF-63: el gancho de pagos va antes que la serie; la cuenta «Luz» existe).
+    ("pagué la luz 345", "pago"),
+    ("ya pagué la luz", "pago"),
+    ("pagué el agua de 120", "pago"),
+    ("pagué el internet por 299.50", "pago"),
+    # Controles: sin «cada», «los» ni «todos los», un día de la semana no crea serie.
+    ("el martes regar las plantas", "tarea"),
+    ("el miércoles lavar el coche", "tarea"),
+]
+
+
+def route_hooks() -> tuple[Extras, Bills]:
+    """Los ganchos reales de hábitos y pagos, sobre una base en memoria (sin tocar los datos de Hermes)."""
+    store = Store(":memory:")
+    now = datetime(2026, 11, 10, 18, 30).astimezone()
+    for name in ("Luz", "Agua", "Internet"):
+        store.add_bill(int(now.timestamp()), name=name, amount=100.0, currency="Q", category="finanzas", every_months=1, day=5, next_due="2026-12-05", remind_days=3)
+    extras = Extras(store, None, lambda: now, lambda text, *rest, **kw: text)
+    bills = Bills(store, None, lambda: now, lambda text, *rest, **kw: text)
+    bills.pay = lambda bill_id, amount=None: "pago"  # No se registra nada: solo se mide el camino.
+    return extras, bills
+
+
+def route_of(phrase: str, hooks: tuple[Extras, Bills], client: OllamaClient | None = None) -> str:
+    """La ruta de una frase. Sin modelo se da por hecho que, si llega a él, crea una tarea."""
+    extras, bills = hooks
+    if extras.handle(phrase, NOW) is not None:
+        return "habito"
+    if bills.handle(phrase, NOW) is not None:
+        return "pago"
+    if client is not None:
+        intent = client.interpret(phrase, NOW, PENDING, LAST, DEFAULT_CATEGORIES).get("intent")
+        if intent != "create_task":
+            return f"modelo:{intent}"
+    if recurrence.parse(phrase) is not None:
+        return "recurrente"
+    return "insistir" if repeat_in_text(phrase) else "tarea"
+
+
+def run_routes(client: OllamaClient | None) -> int:
+    """Imprime el resultado por tipo y devuelve cuántos casos fallaron."""
+    hooks = route_hooks()
+    totals: dict[str, list[int]] = {}
+    failed = 0
+    for phrase, expected in ROUTE_CASES:
+        try:
+            got = route_of(phrase, hooks, client)
+        except LLMError as exc:
+            got = f"error: {exc}"
+        good = got == expected
+        failed += not good
+        counts = totals.setdefault(expected, [0, 0])
+        counts[0] += good
+        counts[1] += 1
+        print(f"{'ok    ' if good else 'FALLA '} ruta: {phrase}" + ("" if good else f"\n       esperado/obtenido: {expected} / {got}"))
+    for kind, (good, total) in totals.items():
+        print(f"Rutas {kind}: {good}/{total} correctas")
+    return failed
+
 
 def main() -> int:
+    if "--sin-modelo" in sys.argv:
+        return 1 if run_routes(None) else 0
     url = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:11434"
     model = sys.argv[2] if len(sys.argv) > 2 else "hermes"
     client = OllamaClient(url, model, timeout=180)
@@ -107,7 +196,8 @@ def main() -> int:
         memory_passed += good
         print(f"{'ok    ' if good else 'FALLA '} memoria: {question} -> {answer[:120]}")
     print(f"Memoria: {memory_passed}/{len(MEMORY_CASES)} correctas")
-    return 0 if passed == len(CASES) and memory_passed == len(MEMORY_CASES) else 1
+    routes_failed = run_routes(client)
+    return 0 if passed == len(CASES) and memory_passed == len(MEMORY_CASES) and not routes_failed else 1
 
 
 if __name__ == "__main__":

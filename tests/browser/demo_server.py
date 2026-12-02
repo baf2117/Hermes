@@ -86,12 +86,16 @@ def build(folder: Path, port: int, without_font: bool, simulate: bool = False) -
     from hermes.assistant import Assistant, Reply
     from hermes.bills import Bills
     from hermes.config import Config
+    from hermes.dayplan import DayPlan
     from hermes.extrasedit import ExtrasEditor
     from hermes.links import Links
+    from hermes.__main__ import connect_recurring, tasks_with_recurring
     from hermes.receipts import Receipts
+    from hermes.recurring import Recurring
     from hermes.remote import RemoteAccess
+    from hermes.search import Everything
     from hermes.settings import SettingsEditor
-    from hermes.status import VoiceStatus, history_report, start_status_server, tasks_snapshot, usage_report
+    from hermes.status import VoiceStatus, history_report, start_status_server, usage_report
     from hermes.store import Store
     from hermes.taskedit import TaskEditor
 
@@ -123,10 +127,12 @@ def build(folder: Path, port: int, without_font: bool, simulate: bool = False) -
 
     status = VoiceStatus()
     status.set_usage_source(lambda: store.usage_summary(*_day_and_month(now())))
-    status.set_task_source(lambda: tasks_snapshot(store, config.categories, int(now().timestamp()), config.category_colors))
+    recurring = Recurring(store, assistant, config, now, Reply)
+    status.set_task_source(lambda: tasks_with_recurring(store, config, recurring))
     status.set_source("usage", lambda: usage_report(store, now()))
     status.set_source("history", lambda: history_report(store, status))
-    status.set_action("tasks", TaskEditor(assistant).apply)
+    editor = TaskEditor(assistant)
+    status.set_action("tasks", editor.apply)
     apuntes = ExtrasEditor(assistant)
     status.set_source("extras", apuntes.snapshot)
     status.set_action("extras", apuntes.apply)
@@ -144,7 +150,10 @@ def build(folder: Path, port: int, without_font: bool, simulate: bool = False) -
     status.settings = SettingsEditor(env, config, lambda: None)
     remote = RemoteAccess(store=store)
 
+    # Igual que `__main__.py`, sin scheduler: en la demo las copias no aparecen solas, las siembra `seed_series`.
+    connect_recurring(recurring, assistant, None, editor, DayPlan(store, config, now, Reply), Everything(store, config, now, Reply))
     seed(store, status, folder, now())
+    seed_series(store, recurring, now())
     server = start_status_server(status, port, remote)
     return server, store
 
@@ -274,6 +283,72 @@ def seed(store: Any, status: Any, folder: Path, moment: datetime) -> None:
     # --- Ajustes → Acceso: dos sesiones inventadas ---
     for label, ip in (("iPhone de prueba", "203.0.113.10"), ("Laptop de prueba con un nombre largo", "198.51.100.7")):
         store.session_add(f"demo-{label}", now - day, now + 30 * day, label, ip, True)
+
+
+def seed_series(store: Any, recurring: Any, moment: datetime) -> None:
+    """Series recurrentes inventadas (spec 003): en curso, en pausa, con copia activa, con copia de solo el
+    día, sin pasos, con pasos y con copias ya cerradas (que salen en Terminadas). Las fechas se calculan con
+    `hermes.recurrence`, así que siempre encajan con el intervalo de cada serie."""
+    from hermes import recurrence
+    from hermes.recurring import rule_of
+
+    now = int(moment.timestamp())
+    today = moment.date()
+    day = 86400
+
+    def make(title: str, category: str, urgency: str, kind: str, every: int, mode: str, anchor: Any, **extra: Any) -> dict[str, Any]:
+        fields: dict[str, Any] = {
+            "title": title, "category": category, "urgency": urgency, "steps": [], "kind": kind, "every": every,
+            "mode": mode, "anchor": anchor.isoformat(), "paused": 0,
+        }
+        fields.update(extra)
+        return store.add_series(now, **fields)
+
+    def close(copy: Any, outcome: str, closed_on: Any) -> None:
+        store.set_status(copy.id, outcome, int(datetime.combine(closed_on, time(12, 0), moment.tzinfo).timestamp()))
+
+    # «Desde que se completa», cada 3 días, sin copia: la última se completó ayer y vuelve en dos días.
+    water = make("Regar las plantas del patio", "casa", "baja", "days", 3, "completion", today - timedelta(days=4),
+                 remind_at="08:00", last_copy_on=(today - timedelta(days=4)).isoformat())
+    store.update_series(water["id"], now, next_on=recurrence.after_close(rule_of(water), today - timedelta(days=1)).isoformat())
+    # En pausa, el día 1 de cada mes (fecha fija), con título largo y con pasos.
+    extinguishers = make("Revisión mensual de todos los extintores, botiquines y salidas de emergencia de la bodega", "trabajo",
+                         "media", "monthday", 1, "fixed", today.replace(day=1), month_day=1, paused=1,
+                         steps=["Revisar las fechas de carga", "Anotar lo que falta"])
+    store.update_series(extinguishers["id"], now, next_on=recurrence.upcoming(rule_of(extinguishers), today).isoformat())
+    # Con copia activa de hoy, con hora de aviso, pasos y repetición («desde que se completa», cada día).
+    vitamins = make("Tomar las vitaminas", "salud", "alta", "days", 1, "completion", today, remind_at="21:00",
+                    repeat_minutes=60, steps=["Con un vaso de agua", "Marcar en el pastillero"])
+    recurring.appear(vitamins, today, False)
+    # Lunes y jueves (fecha fija), copia de solo el día: la del último lunes o jueves, ya atrasada si no es hoy.
+    trash = make("Sacar la basura", "casa", "media", "weekdays", 1, "fixed", today, weekdays="0,3")
+    anchor, _ = recurrence.first_appearance(rule_of(trash), today - timedelta(days=21))
+    trash = store.update_series(trash["id"], now, anchor=anchor.isoformat())
+    rule = rule_of(trash)
+    found = recurrence.last_between(rule, today - timedelta(days=21), today - timedelta(days=1))
+    older: list[Any] = []
+    while found is not None and len(older) < 2:
+        older.append(found)
+        found = recurrence.last_between(rule, today - timedelta(days=21), found - timedelta(days=1))
+    for when in reversed(older[1:]):
+        close(recurring.appear(trash, when, False), "done", when)
+    recurring.appear(trash, older[0], False)
+    # Cada 2 semanas, «desde que se completa», con copia activa, hora de aviso, fecha límite y sin pasos.
+    terrarium = make("Limpiar el terrario del gecko", "reptiles", "media", "weeks", 2, "completion", today,
+                     remind_at="10:30", deadline_days=2)
+    recurring.appear(terrarium, today, False)
+    # El 15 de cada mes (fecha fija), con hora, sin copia activa y con tres copias ya cerradas (en Terminadas).
+    gym = make("Pagar la cuota del gimnasio", "finanzas", "alta", "monthday", 1, "fixed", (today - timedelta(days=100)).replace(day=1),
+               month_day=15, remind_at="09:00")
+    rule = rule_of(gym)
+    when = recurrence.next_date(rule, today - timedelta(days=100), True)
+    past: list[Any] = []
+    while when < today:
+        past.append(when)
+        when = recurrence.next_date(rule, when, False)
+    for index, when in enumerate(past[-3:]):
+        close(recurring.appear(gym, when, False), "cancelled" if index == 0 else "done", when)
+    store.update_series(gym["id"], now, next_on=recurrence.upcoming(rule, today).isoformat())
 
 
 def main() -> int:
