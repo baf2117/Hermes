@@ -130,6 +130,12 @@ actualizar la plantilla; ver `CHANGELOG.md`).
   - Antes de cada commit, se revisa que no vaya ningún secreto.
   - Tras los tests, se prueba en la copia real de Hermes con datos temporales que luego se
     borran, y se reinicia.
+  - En la copia real, los textos de prueba son neutros, llevan la marca «SPECNNN» y no tienen
+    verbos de acción (borrar, cancelar, completar…), porque Hermes los atiende como órdenes;
+    lo creado se borra solo con el botón de la página.
+  - Antes de arrancar el Hermes real con un cambio en el formato de los datos guardados, se
+    copia la base (con sus archivos `-wal` y `-shm`) con Hermes parado a
+    `~/.hermes/backups/<spec>-<AAAAMMDD-HHMM>/`, sin abrirla, y se comprueba el tamaño.
   - Con correo, calendario u otros datos reales, se informan solo cantidades, nunca el contenido.
 - ⚠️ Pregunta antes: crear archivos nuevos, cambiar el formato de los datos guardados,
   añadir dependencias.
@@ -146,10 +152,14 @@ actualizar la plantilla; ver `CHANGELOG.md`).
 ## Verificación
 
 - Después de cada cambio, ejecuta el comando de tests.
-- Si hay interfaz: verifica con el MCP de Playwright en http://127.0.0.1:47822: abre la URL,
-  prueba la funcionalidad, revisa la consola y las peticiones fallidas, comprueba la vista
-  móvil (`browser_resize` a 375×812) y el modo oscuro (`browser_emulate_media`).
-- Login: se verifica solo en local (http://127.0.0.1:47822), que no pide contraseña. El acceso
+- Si hay interfaz: verifica con el MCP de Playwright en la demo con datos ficticios
+  (`tests/browser/demo_server.py --simular`, puertos 47823/47825), sin parar el Hermes real;
+  la demo se para con `--parar-con`. Abre la URL, prueba la funcionalidad, revisa la consola
+  y las peticiones fallidas, comprueba la vista móvil (`browser_resize` a 375×812) y el modo
+  oscuro (`browser_emulate_media`).
+- En el Hermes real (http://127.0.0.1:47822) solo se mira, sin capturas ni escribir datos, al
+  cerrar cada lote; la única excepción es la prueba final con datos temporales (ver «Límites»).
+- Login: se verifica solo en local (demo o http://127.0.0.1:47822), que no pide contraseña. El acceso
   remoto (Cloudflare Access, contraseña y aprobación por Telegram) nunca se prueba con
   credenciales reales.
 

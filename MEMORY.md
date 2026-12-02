@@ -14,7 +14,6 @@ elimina lo que ya no aporte. El detalle vive en `docs/` y `specs/`. Sin claves n
 
 ## Decisiones (con su porqué)
 - Un acento por pantalla, claro/oscuro según el sistema, fuente local (CSP `font-src 'self'`).
-- Verificación P2: demo ficticia en 47823/47825 sin parar el real; en 47822 sin capturas al cerrar lote.
 - 002: lo escrito en una tarjeta es orden normal; `category` opcional en «say», sin tocar seguridad.
 - 003: la periodicidad la lee el código (límites exactos); el resto, el modelo local. Días de la
   semana sin «cada/los/todos los» no crean serie (se confundirían con una fecha puntual).
@@ -36,13 +35,12 @@ elimina lo que ya no aporte. El detalle vive en `docs/` y `specs/`. Sin claves n
 - Smart App Control desactivado para el python del venv; quizá no se pueda reactivar.
 
 ## Pendiente de decidir
-- Si P2, «textos neutros en el Hermes real» y «copia de la base antes de migrar» pasan a CLAUDE.md.
+- Nada por ahora.
 
 ## Aprendizajes y errores a evitar
-- Hermes real: NUNCA textos de prueba con verbos de acción (en la 002 uno canceló una tarea real);
-  textos neutros con marca («… SPEC00N») y borrar solo con el botón de la página.
+- Textos neutros en el Hermes real (regla en CLAUDE.md): en la 002 una prueba canceló una tarea real.
 - Reiniciar: `schtasks /End /TN "Hermes"` (Git Bash: `MSYS_NO_PATHCONV=1`), esperar 47822 libre y
-  `schtasks /Run`. Demo: parar con `--parar-con`, no con taskkill.
+  `schtasks /Run`. La demo nunca se para con taskkill.
 - Exigir el test en rojo antes del código: los subagentes se lo saltaron en T18, T23 y T24.
 - `x or 1` convierte un 0 explícito en 1 (fallo de RF-16): comprobar `is None`.
 - Datos de la demo calculados con la lógica real, no con fechas forzadas (checkpoint de T20).
